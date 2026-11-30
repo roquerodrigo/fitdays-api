@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { FitDaysClient } from '../client/fitdays-client.js'
+import { FitDaysAccountMigratedError } from '../errors/account-migrated-error.js'
 import { FitDaysApiError } from '../errors/api-error.js'
 
 type MockResponse = { body?: unknown, status?: number, text?: string }
@@ -134,6 +135,20 @@ describe('FitDaysClient — login', () => {
       assert.ok(err instanceof FitDaysApiError)
       assert.equal((err as FitDaysApiError).code, 1001)
       assert.equal((err as Error).message, 'wrong password')
+      return true
+    })
+  })
+
+  it('throws FitDaysAccountMigratedError for accounts moved to FitDays 2.0', async () => {
+    const c = new FitDaysClient({
+      fetchImpl: mockFetch(() => ({ body: { code: 11052, data: null, msg: '需升级到2.0以上版本app才能使用' } })),
+    })
+    await assert.rejects(() => c.login('a@b.com', 'pw'), (err: unknown) => {
+      assert.ok(err instanceof FitDaysAccountMigratedError)
+      assert.ok(err instanceof FitDaysApiError)
+      assert.equal(err.code, 11052)
+      assert.equal(err.name, 'FitDaysAccountMigratedError')
+      assert.match(err.message, /upgrade to fitdays-api 2/)
       return true
     })
   })

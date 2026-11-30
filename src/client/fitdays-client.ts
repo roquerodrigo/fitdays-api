@@ -4,6 +4,7 @@ import type { SignParams } from '../types/sign.js'
 import type { SyncFromServerData, SyncFromServerDataRaw } from '../types/sync.js'
 
 import {
+  ACCOUNT_MIGRATED_CODE,
   APP_VER,
   DEFAULT_DEVICE_MODEL,
   FULL_SYNC_WINDOW_SECONDS,
@@ -11,6 +12,7 @@ import {
   REGION_LOCALES,
   USER_AGENT,
 } from '../constants/api.js'
+import { FitDaysAccountMigratedError } from '../errors/account-migrated-error.js'
 import { FitDaysApiError } from '../errors/api-error.js'
 import { hashPassword, newClientId, newRequestId } from '../utils/crypto.js'
 import { parseSyncFromServerData } from '../utils/parse-sync.js'
@@ -77,6 +79,8 @@ export class FitDaysClient {
       this.baseUrl = (parsed.data as { domain: string }).domain.replace(/\/$/, '')
       return this.request<T>(path, body)
     }
+
+    if (parsed.code === ACCOUNT_MIGRATED_CODE) throw new FitDaysAccountMigratedError(parsed.code, parsed)
 
     if (parsed.code !== 0 && parsed.code !== 200) {
       throw new FitDaysApiError(parsed.code, parsed, parsed.msg ?? 'FitDays API error')

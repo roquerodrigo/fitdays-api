@@ -17,6 +17,11 @@ typed, including the `ext_data` field on weight measurements, which the
 server returns as a JSON string and the SDK auto-parses into
 `WeightExtData`.
 
+Accounts moved to the FitDays 2.0 app live on a different backend that 1.x
+does not support: the legacy API answers them with `11052`, surfaced as
+`FitDaysAccountMigratedError`, or (on the US server) keeps returning data
+frozen at the migration date without any error.
+
 ## Layout
 
 `src/fitdays-api.ts` is the single public entry point — only what it
