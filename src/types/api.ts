@@ -4,9 +4,13 @@ export type ApiResponse<T> = {
   msg?: string
 }
 
-export type LoginData = {
-  [k: string]: unknown
-  account?: { [k: string]: unknown, uid: number }
-  refresh_token?: string
-  token: string
+export type Page<T> = {
+  list: T[]
+  page: { current: number, pages: number, size: number, total: number }
+}
+
+export type PageOptions = {
+  /** 1-based. Defaults to 1. */
+  page?: number
+  pageSize?: number
 }

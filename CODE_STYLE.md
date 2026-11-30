@@ -20,7 +20,7 @@ before committing — it executes ESLint with `--fix`. `npm test` follows
 - **One default export per file when it's a class or top-level function**;
   named exports otherwise.
 - **Subdirectories group by concern**:
-  - `constants/` — frozen constant tables (API URLs, sign salts).
+  - `constants/` — frozen constant tables (API URLs, headers, error codes).
   - `types/` — type-only modules; pure interface and `type` declarations.
   - `errors/` — custom error classes (one per file).
   - `utils/` — pure helper functions used across the public API.
@@ -36,9 +36,9 @@ before committing — it executes ESLint with `--fix`. `npm test` follows
 ## Naming
 
 - Public classes / interfaces / types are `PascalCase`: `FitdaysClient`,
-  `SyncRecord`, `ApiResponse`.
+  `WeightRecord`, `ApiResponse`.
 - Functions and variables are `camelCase`.
-- Module file names are `kebab-case`: `fitdays-api.ts`, `parse-sync.ts`,
+- Module file names are `kebab-case`: `fitdays-api.ts`, `fitdays-client.ts`,
   `api-error.ts`.
 - Custom error classes end with `Error`: `ApiError`.
 - Constants are `SCREAMING_SNAKE_CASE` when frozen tables, `camelCase`
@@ -71,14 +71,14 @@ The package ships its types via `"types": "dist/fitdays-api.d.ts"` in
   relative imports — Node's NodeNext resolver requires it:
 
   ```ts
-  import { signRequest } from './utils/sign.js'   // ✓
-  import { signRequest } from './utils/sign'      // ✗ runtime resolution fails
+  import { hashPassword } from './utils/crypto.js'   // ✓
+  import { hashPassword } from './utils/crypto'      // ✗ runtime resolution fails
   ```
 
 - Type-only imports use `import type`:
 
   ```ts
-  import type { SyncRecord } from './types/sync.js'
+  import type { WeightRecord } from './types/measurements.js'
   ```
 
 - `eslint-plugin-perfectionist` enforces import ordering; let `npm run lint`
@@ -117,7 +117,7 @@ The package ships its types via `"types": "dist/fitdays-api.d.ts"` in
 - Custom errors extend `Error` and end with `Error`: `ApiError`. Set
   `error.name` in the constructor so stack traces are readable.
 - Carry the upstream cause via `new Error('...', { cause: original })`.
-- Pre-validate inputs (sign salt length, payload shape) before opening a
+- Pre-validate inputs (page numbers, payload shape) before opening a
   network call so user-facing errors point at the bad input.
 
 ## Public API surface

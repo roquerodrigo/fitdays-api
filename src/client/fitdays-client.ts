@@ -1,23 +1,37 @@
-import type { ApiResponse, LoginData } from '../types/api.js'
+import type { AccountInfo, AccountUser } from '../types/account.js'
+import type { ApiResponse, Page, PageOptions } from '../types/api.js'
+import type { LoginData, TokenData } from '../types/auth.js'
 import type { ClientOptions, Session } from '../types/client.js'
-import type { SignParams } from '../types/sign.js'
-import type { SyncFromServerData, SyncFromServerDataRaw } from '../types/sync.js'
+import type { Device } from '../types/device.js'
+import type { HeightRecord, WeightListOptions, WeightRecord } from '../types/measurements.js'
 
 import {
-  ACCOUNT_MIGRATED_CODE,
+  ACCESS_TOKEN_INVALID_CODE,
+  APP,
+  APP_PACKAGE,
   APP_VER,
   DEFAULT_DEVICE_MODEL,
-  FULL_SYNC_WINDOW_SECONDS,
+  DEVICE_OS,
+  PAGE_SIZE,
   REGION_HOSTS,
   REGION_LOCALES,
   USER_AGENT,
 } from '../constants/api.js'
-import { FitDaysAccountMigratedError } from '../errors/account-migrated-error.js'
 import { FitDaysApiError } from '../errors/api-error.js'
-import { hashPassword, newClientId, newRequestId } from '../utils/crypto.js'
-import { parseSyncFromServerData } from '../utils/parse-sync.js'
-import { buildSign } from '../utils/sign.js'
+import { hashLegacyPassword, hashPassword, newClientId } from '../utils/crypto.js'
 
+const LOGIN_PATH = 'api/app/account/login'
+const REFRESH_PATH = 'api/token/refreshAccessToken'
+const WEIGHT_LIST_PATH = 'api/app/module/weight/measureRecord/getList'
+const HEIGHT_LIST_PATH = 'api/app/module/height/measureRecord/getList'
+const BODY_COMPOSITION_FIELDS = ['recordId', 'bodyCompositionInfo', 'hrInfo']
+
+/**
+ * Client for the FitDays 2.0 API.
+ *
+ * The server keeps a single session per account: logging in here signs the
+ * phone app out, and logging in to the app again invalidates these tokens.
+ */
 export class FitDaysClient {
   public baseUrl: string
   public readonly clientId: string
@@ -25,8 +39,10 @@ export class FitDaysClient {
   public readonly deviceModel: string
   public readonly language: string
   public session: null | Session = null
+  public readonly timezone: string
 
   private readonly fetchImpl: typeof fetch
+  private readonly onSessionChange?: (session: Session) => void
 
   constructor(opts: ClientOptions = {}) {
     const region = opts.region ?? 'us'
@@ -34,36 +50,128 @@ export class FitDaysClient {
     this.baseUrl = (opts.baseUrl ?? REGION_HOSTS[region]).replace(/\/$/, '')
     this.country = opts.country ?? locale.country
     this.language = opts.language ?? locale.language
+    this.timezone = opts.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
     this.deviceModel = opts.deviceModel ?? DEFAULT_DEVICE_MODEL
     this.clientId = opts.clientId ?? newClientId()
     this.fetchImpl = opts.fetchImpl ?? fetch
+    this.onSessionChange = opts.onSessionChange
   }
 
-  public login = async (email: string, password: string): Promise<Session> => {
-    const res = await this.request<LoginData>('api/users/login', {
-      email,
-      password: hashPassword(password),
+  public getAccountInfo = async (): Promise<AccountInfo> =>
+    (await this.request<AccountInfo>('api/app/account/getInfo')).data
+
+  public listAccountUsers = async (): Promise<AccountUser[]> =>
+    this.fetchAllPages<AccountUser>('api/app/account/user/getList', {})
+
+  /** Every height measurement of the account, newest first. */
+  public listAllHeightRecords = async (): Promise<HeightRecord[]> =>
+    this.fetchAllPages<HeightRecord>(HEIGHT_LIST_PATH, { orderBy: { dataAt: 'desc' } })
+
+  /** Every weigh-in of the account (all profiles), newest first. */
+  public listAllWeightRecords = async (
+    opts: Pick<WeightListOptions, 'includeBodyComposition'> = {},
+  ): Promise<WeightRecord[]> =>
+    this.fetchAllPages<WeightRecord>(WEIGHT_LIST_PATH, weightListQuery(opts))
+
+  public listDevices = async (): Promise<Device[]> =>
+    this.fetchAllPages<Device>('api/app/device/getList', {})
+
+  /** One page of height measurements, newest first. */
+  public listHeightRecords = async (opts: PageOptions = {}): Promise<Page<HeightRecord>> =>
+    this.fetchPage<HeightRecord>(HEIGHT_LIST_PATH, { orderBy: { dataAt: 'desc' } }, opts)
+
+  /** One page of weigh-ins (all profiles), newest first. */
+  public listWeightRecords = async (opts: WeightListOptions = {}): Promise<Page<WeightRecord>> =>
+    this.fetchPage<WeightRecord>(WEIGHT_LIST_PATH, weightListQuery(opts), opts)
+
+  /** Log in by email or phone number; the plaintext password is hashed here. */
+  public login = async (identifier: string, password: string): Promise<Session> => {
+    const { data } = await this.send<LoginData>(LOGIN_PATH, {
+      credentials: {
+        identifier,
+        passwordHash: hashPassword(password),
+        passwordHashV1: hashLegacyPassword(password),
+      },
+      type: 1,
     })
-    const data = res.data
-    const token = data.token ?? (data.account as undefined | { token?: string })?.token
-    const uid = data.account?.uid ?? (data as { uid?: number }).uid
-    if (!token || uid === undefined) {
-      throw new FitDaysApiError(res.code, res, 'Login response missing token or uid')
+    if (!data?.accessInfo?.accessToken || !data.refreshInfo?.refreshToken || !data.accountInfo?.accountId) {
+      throw new FitDaysApiError(0, data, 'Failed to log in: response is missing the tokens or the account id')
     }
-    this.session = { refreshToken: data.refresh_token, token, uid }
+    return this.storeSession(data, data.accountInfo.accountId)
+  }
+
+  /** Trade the refresh token for a new token pair. Called on its own when the access token expires. */
+  public refreshSession = async (): Promise<Session> => {
+    const session = this.requireSession()
+    const { data } = await this.send<TokenData>(REFRESH_PATH, { refreshToken: session.refreshToken })
+    if (!data?.accessInfo?.accessToken || !data.refreshInfo?.refreshToken) {
+      throw new FitDaysApiError(0, data, 'Failed to refresh the session: response is missing the tokens')
+    }
+    return this.storeSession(data, session.accountId)
+  }
+
+  /**
+   * Authenticated POST to any 2.0 endpoint. An expired access token is
+   * refreshed once and the request replayed.
+   */
+  public request = async <T = unknown>(path: string, body: unknown = {}): Promise<ApiResponse<T>> => {
+    this.requireSession()
+    try {
+      return await this.send<T>(path, body)
+    } catch (error) {
+      if (!(error instanceof FitDaysApiError) || error.code !== ACCESS_TOKEN_INVALID_CODE) throw error
+    }
+    await this.refreshSession()
+    return this.send<T>(path, body)
+  }
+
+  private fetchAllPages = async <T>(path: string, query: Record<string, unknown>): Promise<T[]> => {
+    const records: T[] = []
+    for (let page = 1; ; page++) {
+      const result = await this.fetchPage<T>(path, query, { page, pageSize: PAGE_SIZE })
+      records.push(...result.list)
+      if (result.list.length === 0 || page >= result.page.pages) return records
+    }
+  }
+
+  private fetchPage = async <T>(
+    path: string,
+    query: Record<string, unknown>,
+    { page = 1, pageSize = PAGE_SIZE }: PageOptions,
+  ): Promise<Page<T>> => {
+    const { data } = await this.request<Page<T>>(path, {
+      where: {},
+      ...query,
+      page: { current: page, size: pageSize },
+    })
+    return data
+  }
+
+  private headers = (): Record<string, string> => ({
+    'content-type': 'application/json',
+    'user-agent': USER_AGENT,
+    'x-wl-app': APP,
+    'x-wl-app-package': APP_PACKAGE,
+    'x-wl-app-ver': APP_VER,
+    'x-wl-client-id': this.clientId,
+    'x-wl-country': this.country,
+    'x-wl-device-model': this.deviceModel,
+    'x-wl-device-os': DEVICE_OS,
+    'x-wl-language': this.language,
+    'x-wl-timezone': this.timezone,
+    ...(this.session ? { 'x-access-token': this.session.accessToken } : {}),
+  })
+
+  private requireSession = (): Session => {
+    if (!this.session) throw new Error('Not logged in: call login() first or assign client.session')
     return this.session
   }
 
-  public request = async <T = unknown>(path: string, body?: unknown): Promise<ApiResponse<T>> => {
-    const { url } = this.buildSignedUrl(path)
-
-    const res = await this.fetchImpl(url, {
-      body: body !== undefined ? JSON.stringify(body) : '{}',
-      headers: {
-        'Accept-Encoding': 'deflate, gzip',
-        'content-type': 'application/json;charset=UTF-8',
-        'user-agent': USER_AGENT,
-      },
+  private send = async <T>(path: string, body: unknown): Promise<ApiResponse<T>> => {
+    const separator = path.startsWith('/') ? '' : '/'
+    const res = await this.fetchImpl(`${this.baseUrl}${separator}${path}`, {
+      body: JSON.stringify(body),
+      headers: this.headers(),
       method: 'POST',
     })
 
@@ -75,71 +183,26 @@ export class FitDaysClient {
       throw new FitDaysApiError(res.status, text, `Non-JSON response: ${text.slice(0, 200)}`)
     }
 
-    if (parsed.code === 302 && (parsed.data as { domain?: string })?.domain) {
-      this.baseUrl = (parsed.data as { domain: string }).domain.replace(/\/$/, '')
-      return this.request<T>(path, body)
+    if (parsed.code !== 0) {
+      throw new FitDaysApiError(parsed.code, parsed, parsed.msg || `FitDays API error ${parsed.code}`)
     }
-
-    if (parsed.code === ACCOUNT_MIGRATED_CODE) throw new FitDaysAccountMigratedError(parsed.code, parsed)
-
-    if (parsed.code !== 0 && parsed.code !== 200) {
-      throw new FitDaysApiError(parsed.code, parsed, parsed.msg ?? 'FitDays API error')
-    }
-
     return parsed
   }
 
-  /** Convenience: sync the last ~6 years of data. */
-  public syncAll = async (): Promise<ApiResponse<SyncFromServerData>> => {
-    const now = Math.floor(Date.now() / 1000)
-    return this.syncFromServer({ endTime: now - FULL_SYNC_WINDOW_SECONDS, startTime: now })
-  }
-
-  /**
-   * Sync data from the server. By API convention `startTime` is the NEWEST
-   * cutoff and `endTime` is the OLDEST — both in unix seconds.
-   */
-  public syncFromServer = async (opts: { endTime: number, startTime: number }): Promise<ApiResponse<SyncFromServerData>> => {
-    if (!this.session) throw new Error('Not logged in: call login() first or assign client.session')
-    const raw = await this.request<SyncFromServerDataRaw>('api/sync/syncFromServer', {
-      end_time: opts.endTime,
-      start_time: opts.startTime,
-    })
-    return { ...raw, data: parseSyncFromServerData(raw.data) }
-  }
-
-  /**
-   * Build the URL with all signed query parameters: each signing key appears
-   * once, followed by `sign`, and finally `capp_ver` (which is intentionally
-   * outside the signature).
-   */
-  private buildSignedUrl = (path: string): { signParams: SignParams, url: string } => {
-    const timestamp = String(Math.floor(Date.now() / 1000))
-    const token = this.session?.token ?? ''
-    const uid = this.session ? String(this.session.uid) : '0'
-
-    const signParams: SignParams = {
-      app_ver: APP_VER,
-      client_id: this.clientId,
-      country: this.country,
-      device_model: this.deviceModel,
-      language: this.language,
-      os_type: '0',
-      request_id: newRequestId(),
-      source: '0',
-      timestamp,
-      token,
-      uid,
+  private storeSession = (data: TokenData, accountId: string): Session => {
+    this.session = {
+      accessToken: data.accessInfo.accessToken,
+      accessTokenExpiresAt: data.accessInfo.expireAt,
+      accountId,
+      refreshToken: data.refreshInfo.refreshToken,
+      refreshTokenExpiresAt: data.refreshInfo.expireAt,
     }
-
-    const sign = buildSign(signParams)
-
-    const qs = new URLSearchParams()
-    for (const [k, v] of Object.entries(signParams)) qs.append(k, v)
-    qs.append('sign', sign)
-    qs.append('capp_ver', APP_VER)
-
-    const sep = path.startsWith('/') ? '' : '/'
-    return { signParams, url: `${this.baseUrl}${sep}${path}?${qs.toString()}` }
+    this.onSessionChange?.(this.session)
+    return this.session
   }
 }
+
+const weightListQuery = ({ includeBodyComposition }: WeightListOptions): Record<string, unknown> => ({
+  orderBy: { dataAt: 'desc' },
+  ...(includeBodyComposition ? { fields: BODY_COMPOSITION_FIELDS } : {}),
+})

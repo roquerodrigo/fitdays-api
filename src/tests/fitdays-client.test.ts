@@ -1,283 +1,296 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { FitDaysClient } from '../client/fitdays-client.js'
-import { FitDaysAccountMigratedError } from '../errors/account-migrated-error.js'
-import { FitDaysApiError } from '../errors/api-error.js'
+import type { Session } from '../types/client.js'
 
+import { FitDaysClient } from '../client/fitdays-client.js'
+import { FitDaysApiError } from '../errors/api-error.js'
+import { hashLegacyPassword, hashPassword } from '../utils/crypto.js'
+
+type CapturedRequest = { body: Record<string, unknown>, headers: Record<string, string>, path: string }
 type MockResponse = { body?: unknown, status?: number, text?: string }
 
-const mockFetch = (handler: (url: string, init?: RequestInit) => MockResponse): typeof fetch => {
-  return (async (input: Request | string | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input.toString()
-    const out = handler(url, init)
-    const text = out.text ?? JSON.stringify(out.body ?? {})
-    return new Response(text, { status: out.status ?? 200 })
+const mockServer = (handler: (request: CapturedRequest) => MockResponse) => {
+  const requests: CapturedRequest[] = []
+  const fetchImpl = (async (input: Request | string | URL, init?: RequestInit) => {
+    const request: CapturedRequest = {
+      body: JSON.parse(init?.body as string) as Record<string, unknown>,
+      headers: init?.headers as Record<string, string>,
+      path: new URL(input.toString()).pathname,
+    }
+    requests.push(request)
+    const out = handler(request)
+    return new Response(out.text ?? JSON.stringify(out.body ?? {}), { status: out.status ?? 200 })
   }) as typeof fetch
+  return { fetchImpl, requests }
 }
 
-const makeWeightRaw = (id: number) => ({
-  adc: 0,
-  adc_list: '',
-  app_ver: '1.21.0',
-  balance_data_id: '',
-  bfa_type: 1,
-  bfr: 0,
-  bm: 0,
-  bmi: 0,
-  bmr: 0,
-  bodyage: 0,
-  created_at: '',
-  data_calc_type: 0,
-  data_id: 'd' + id,
-  device_id: 'dev',
-  electrode: 0,
-  ext_data: JSON.stringify({ age: id }),
-  gravity_data_id: '',
-  hr: 0,
-  id,
-  imp_data_id: '',
-  is_deleted: 0,
-  kg_scale_division: 0,
-  lb_scale_division: 0,
-  measured_time: 0,
-  pp: 0,
-  rom: 0,
-  rosm: 0,
-  sfr: 0,
-  source: 0,
-  suid: 0,
-  uid: 1,
-  updated_at: '',
-  uvi: 0,
-  vwc: 0,
-  weight_g: 0,
-  weight_kg: 0,
-  weight_lb: 0,
+const ok = (data: unknown): MockResponse => ({ body: { code: 0, data, msg: '' } })
+
+const tokenData = (suffix: string) => ({
+  accessInfo: { accessToken: `access-${suffix}`, dataSecretKey: 'secret', expire: 43200, expireAt: 1800043200 },
+  refreshInfo: { expire: 31536000, expireAt: 1831536000, refreshToken: `refresh-${suffix}` },
 })
 
-const emptyLists = {
-  balance_list: [],
-  bind_device: [],
-  devices: [],
-  gravity_list: [],
-  height_list: [],
-  hr_list: [],
-  impedance_list: [],
-  products: [],
-  rulers_list: [],
-  skip_list: [],
-  users: [],
+const session: Session = {
+  accessToken: 'access-1',
+  accessTokenExpiresAt: 1800043200,
+  accountId: '1000001',
+  refreshToken: 'refresh-1',
+  refreshTokenExpiresAt: 1831536000,
+}
+
+const weightRecord = (recordId: string, dataAt: number) => ({
+  accountId: '1000001',
+  accountUserId: '2000001',
+  appDataId: `app-${recordId}`,
+  claimType: 0,
+  createdAt: dataAt + 6,
+  dataAt,
+  dataSourceType: 0,
+  displayUnit: 1,
+  iotDeviceId: '300',
+  recordId,
+  weight: 70.5,
+  weightLb: 155.4,
+})
+
+const page = (list: unknown[], current: number, pages: number) => ({
+  list,
+  page: { current, pages, size: list.length, total: list.length * pages },
+})
+
+const loggedInClient = (handler: (request: CapturedRequest) => MockResponse) => {
+  const server = mockServer(handler)
+  const client = new FitDaysClient({ fetchImpl: server.fetchImpl, timezone: 'UTC' })
+  client.session = { ...session }
+  return { client, requests: server.requests }
 }
 
 describe('FitDaysClient — constructor', () => {
-  it('applies sane defaults', () => {
-    const c = new FitDaysClient()
-    assert.equal(c.country, 'US')
-    assert.equal(c.language, 'en')
-    assert.equal(c.deviceModel, 'AndroidSDKbuiltforarm64-6.0')
-    assert.match(c.clientId, /^[0-9A-F]{32}$/)
-    assert.equal(c.baseUrl, 'https://online-us.fitdays.cn')
-    assert.equal(c.session, null)
+  it('defaults to the US host and locale', () => {
+    const client = new FitDaysClient()
+    assert.equal(client.baseUrl, 'https://us-api.fitdays.com')
+    assert.equal(client.country, 'US')
+    assert.equal(client.language, 'en')
+    assert.match(client.clientId, /^[0-9A-F]{32}$/)
+    assert.ok(client.timezone.length > 0)
+    assert.equal(client.session, null)
   })
 
-  it('defaults country and language to the China locale for the cn region', () => {
-    const c = new FitDaysClient({ region: 'cn' })
-    assert.equal(c.country, 'CN')
-    assert.equal(c.language, 'zh')
-    assert.equal(c.baseUrl, 'https://online.fitdays.cn')
+  it('picks the China host and locale for the cn region', () => {
+    const client = new FitDaysClient({ region: 'cn' })
+    assert.equal(client.baseUrl, 'https://cn-api.fitdays.com')
+    assert.equal(client.country, 'CN')
+    assert.equal(client.language, 'zh')
   })
 
-  it('keeps the US locale for the eu region', () => {
-    const c = new FitDaysClient({ region: 'eu' })
-    assert.equal(c.country, 'US')
-    assert.equal(c.language, 'en')
-  })
-
-  it('honours overrides', () => {
-    const c = new FitDaysClient({
+  it('honours overrides and strips a trailing slash', () => {
+    const client = new FitDaysClient({
+      baseUrl: 'https://example.com/',
       clientId: 'AAAA',
       country: 'BR',
-      deviceModel: 'Pixel-13',
-      language: 'pt-BR',
-      region: 'eu',
+      deviceModel: 'Pixel 9',
+      language: 'pt',
+      timezone: 'America/Sao_Paulo',
     })
-    assert.equal(c.clientId, 'AAAA')
-    assert.equal(c.country, 'BR')
-    assert.equal(c.language, 'pt-BR')
-    assert.equal(c.deviceModel, 'Pixel-13')
-    assert.equal(c.baseUrl, 'https://online-eu.fitdays.cn')
-  })
-
-  it('strips trailing slash from baseUrl', () => {
-    const c = new FitDaysClient({ baseUrl: 'https://example.com/' })
-    assert.equal(c.baseUrl, 'https://example.com')
+    assert.equal(client.baseUrl, 'https://example.com')
+    assert.equal(client.clientId, 'AAAA')
+    assert.equal(client.country, 'BR')
+    assert.equal(client.deviceModel, 'Pixel 9')
+    assert.equal(client.language, 'pt')
+    assert.equal(client.timezone, 'America/Sao_Paulo')
   })
 })
 
 describe('FitDaysClient — login', () => {
-  it('stores the session on success', async () => {
-    const c = new FitDaysClient({
-      fetchImpl: mockFetch(() => ({
-        body: { code: 0, data: { account: { uid: 42 }, refresh_token: 'r', token: 't' } },
-      })),
+  it('sends both password digests and stores the session', async () => {
+    const changes: Session[] = []
+    const server = mockServer(() => ok({ ...tokenData('1'), accountInfo: { accountId: '1000001', accountIdV1: '1000001' } }))
+    const client = new FitDaysClient({
+      fetchImpl: server.fetchImpl,
+      onSessionChange: (changed) => changes.push(changed),
     })
-    const session = await c.login('a@b.com', 'pw')
-    assert.deepEqual(session, { refreshToken: 'r', token: 't', uid: 42 })
-    assert.equal(c.session, session)
+
+    const result = await client.login('a@b.com', 'pw')
+
+    assert.deepEqual(result, session)
+    assert.equal(client.session, result)
+    assert.deepEqual(changes, [session])
+    const [request] = server.requests
+    assert.equal(request.path, '/api/app/account/login')
+    assert.deepEqual(request.body, {
+      credentials: {
+        identifier: 'a@b.com',
+        passwordHash: hashPassword('pw'),
+        passwordHashV1: hashLegacyPassword('pw'),
+      },
+      type: 1,
+    })
+    assert.equal(request.headers['x-access-token'], undefined)
+    assert.equal(request.headers['x-wl-app'], 'Fitdays2')
+    assert.equal(request.headers['x-wl-app-ver'], '2.0.4')
+    assert.equal(request.headers['x-wl-client-id'], client.clientId)
   })
 
-  it('throws FitDaysApiError when the server returns a non-zero code', async () => {
-    const c = new FitDaysClient({
-      fetchImpl: mockFetch(() => ({ body: { code: 1001, data: null, msg: 'wrong password' } })),
-    })
-    await assert.rejects(() => c.login('a@b.com', 'pw'), (err: unknown) => {
+  it('surfaces business errors carried by non-2xx responses', async () => {
+    const server = mockServer(() => ({ body: { code: 20001, data: {}, msg: '账号不存在' }, status: 404 }))
+    const client = new FitDaysClient({ fetchImpl: server.fetchImpl })
+    await assert.rejects(() => client.login('a@b.com', 'pw'), (err: unknown) => {
       assert.ok(err instanceof FitDaysApiError)
-      assert.equal((err as FitDaysApiError).code, 1001)
-      assert.equal((err as Error).message, 'wrong password')
+      assert.equal(err.code, 20001)
+      assert.equal(err.message, '账号不存在')
+      return true
+    })
+    assert.equal(client.session, null)
+  })
+
+  it('falls back to a generic message when the error has none', async () => {
+    const server = mockServer(() => ({ body: { code: 10303, data: {} }, status: 400 }))
+    const client = new FitDaysClient({ fetchImpl: server.fetchImpl })
+    await assert.rejects(() => client.login('a@b.com', 'pw'), /FitDays API error 10303/)
+  })
+
+  it('rejects a success response without tokens', async () => {
+    const server = mockServer(() => ok({ accountInfo: { accountId: '1' } }))
+    const client = new FitDaysClient({ fetchImpl: server.fetchImpl })
+    await assert.rejects(() => client.login('a@b.com', 'pw'), /Failed to log in/)
+  })
+
+  it('rejects a non-JSON response', async () => {
+    const server = mockServer(() => ({ status: 502, text: '<html>bad gateway</html>' }))
+    const client = new FitDaysClient({ fetchImpl: server.fetchImpl })
+    await assert.rejects(() => client.login('a@b.com', 'pw'), (err: unknown) => {
+      assert.ok(err instanceof FitDaysApiError)
+      assert.equal(err.code, 502)
+      return true
+    })
+  })
+})
+
+describe('FitDaysClient — session refresh', () => {
+  it('requires a session', async () => {
+    const client = new FitDaysClient()
+    await assert.rejects(() => client.refreshSession(), /Not logged in/)
+    await assert.rejects(() => client.getAccountInfo(), /Not logged in/)
+  })
+
+  it('rotates both tokens and keeps the account id', async () => {
+    const changes: Session[] = []
+    const server = mockServer(() => ok(tokenData('2')))
+    const client = new FitDaysClient({ fetchImpl: server.fetchImpl, onSessionChange: (changed) => changes.push(changed) })
+    client.session = { ...session }
+
+    const refreshed = await client.refreshSession()
+
+    assert.equal(server.requests[0].path, '/api/token/refreshAccessToken')
+    assert.deepEqual(server.requests[0].body, { refreshToken: 'refresh-1' })
+    assert.equal(refreshed.accessToken, 'access-2')
+    assert.equal(refreshed.refreshToken, 'refresh-2')
+    assert.equal(refreshed.accountId, '1000001')
+    assert.deepEqual(changes, [refreshed])
+  })
+
+  it('rejects a refresh response without tokens', async () => {
+    const { client } = loggedInClient(() => ok({}))
+    await assert.rejects(() => client.refreshSession(), /Failed to refresh the session/)
+  })
+
+  it('refreshes an expired access token once and replays the request', async () => {
+    const { client, requests } = loggedInClient((request) => {
+      if (request.path === '/api/token/refreshAccessToken') return ok(tokenData('2'))
+      if (request.headers['x-access-token'] === 'access-1') {
+        return { body: { code: 10604, data: {}, msg: 'AccessToken 无效或过期' }, status: 401 }
+      }
+      return ok({ accountId: '1000001' })
+    })
+
+    const info = await client.getAccountInfo()
+
+    assert.equal(info.accountId, '1000001')
+    assert.deepEqual(requests.map((request) => request.path), [
+      '/api/app/account/getInfo',
+      '/api/token/refreshAccessToken',
+      '/api/app/account/getInfo',
+    ])
+    assert.equal(requests[2].headers['x-access-token'], 'access-2')
+  })
+
+  it('surfaces an expired refresh token', async () => {
+    const { client } = loggedInClient((request) =>
+      request.path === '/api/token/refreshAccessToken' ?
+          { body: { code: 10605, data: {}, msg: 'RefreshToken 无效或过期' }, status: 401 } :
+          { body: { code: 10604, data: {}, msg: 'AccessToken 无效或过期' }, status: 401 })
+    await assert.rejects(() => client.getAccountInfo(), (err: unknown) => {
+      assert.ok(err instanceof FitDaysApiError)
+      assert.equal(err.code, 10605)
       return true
     })
   })
 
-  it('throws FitDaysAccountMigratedError for accounts moved to FitDays 2.0', async () => {
-    const c = new FitDaysClient({
-      fetchImpl: mockFetch(() => ({ body: { code: 11052, data: null, msg: '需升级到2.0以上版本app才能使用' } })),
-    })
-    await assert.rejects(() => c.login('a@b.com', 'pw'), (err: unknown) => {
-      assert.ok(err instanceof FitDaysAccountMigratedError)
-      assert.ok(err instanceof FitDaysApiError)
-      assert.equal(err.code, 11052)
-      assert.equal(err.name, 'FitDaysAccountMigratedError')
-      assert.match(err.message, /upgrade to fitdays-api 2/)
-      return true
-    })
-  })
-
-  it('throws when the success response is missing token/uid', async () => {
-    const c = new FitDaysClient({
-      fetchImpl: mockFetch(() => ({ body: { code: 0, data: {} } })),
-    })
-    await assert.rejects(() => c.login('a@b.com', 'pw'), FitDaysApiError)
-  })
-
-  it('follows a 302 redirect to a new domain', async () => {
-    let calls = 0
-    const c = new FitDaysClient({
-      fetchImpl: mockFetch((url) => {
-        calls++
-        if (calls === 1) {
-          return { body: { code: 302, data: { domain: 'https://new.example.com/' } } }
-        }
-        assert.ok(url.startsWith('https://new.example.com'))
-        return { body: { code: 0, data: { account: { uid: 1 }, token: 't' } } }
-      }),
-    })
-    await c.login('a@b.com', 'pw')
-    assert.equal(c.baseUrl, 'https://new.example.com')
-    assert.equal(calls, 2)
-  })
-
-  it('throws on non-JSON response', async () => {
-    const c = new FitDaysClient({
-      fetchImpl: mockFetch(() => ({ status: 500, text: '<html>oops</html>' })),
-    })
-    await assert.rejects(() => c.login('a@b.com', 'pw'), FitDaysApiError)
+  it('does not refresh on other errors', async () => {
+    const { client, requests } = loggedInClient(() => ({ body: { code: 10307, data: {}, msg: 'API 不存在' }, status: 404 }))
+    await assert.rejects(() => client.request('api/app/missing'), /API 不存在/)
+    assert.equal(requests.length, 1)
   })
 })
 
-describe('FitDaysClient — sync', () => {
-  it('throws when not logged in', async () => {
-    const c = new FitDaysClient()
-    await assert.rejects(() => c.syncFromServer({ endTime: 0, startTime: 1 }), /Not logged in/)
+describe('FitDaysClient — lists', () => {
+  it('requests one page of weigh-ins, newest first', async () => {
+    const { client, requests } = loggedInClient(() => ok(page([weightRecord('1', 1800000000)], 2, 3)))
+
+    const result = await client.listWeightRecords({ page: 2, pageSize: 10 })
+
+    assert.equal(result.list[0].recordId, '1')
+    assert.equal(result.page.pages, 3)
+    assert.equal(requests[0].path, '/api/app/module/weight/measureRecord/getList')
+    assert.deepEqual(requests[0].body, { orderBy: { dataAt: 'desc' }, page: { current: 2, size: 10 }, where: {} })
+    assert.equal(requests[0].headers['x-access-token'], 'access-1')
   })
 
-  it('parses weight_list[].ext_data automatically', async () => {
-    const c = new FitDaysClient({
-      fetchImpl: mockFetch(() => ({
-        body: {
-          code: 0,
-          data: {
-            account: { uid: 1 },
-            ...emptyLists,
-            weight_list: [makeWeightRaw(1), makeWeightRaw(2)],
-          },
-        },
-      })),
-    })
-    c.session = { token: 't', uid: 1 }
-
-    const res = await c.syncFromServer({ endTime: 0, startTime: 1 })
-    const firstExtensionData = res.data.weight_list[0].ext_data
-    const secondExtensionData = res.data.weight_list[1].ext_data
-
-    assert.equal(res.data.weight_list.length, 2)
-    assert.ok(firstExtensionData)
-    assert.ok(secondExtensionData)
-    assert.equal(firstExtensionData.age, 1)
-    assert.equal(secondExtensionData.age, 2)
+  it('asks for body composition only when requested', async () => {
+    const { client, requests } = loggedInClient(() => ok(page([], 1, 0)))
+    await client.listWeightRecords({ includeBodyComposition: true })
+    assert.deepEqual(requests[0].body.fields, ['recordId', 'bodyCompositionInfo', 'hrInfo'])
+    assert.deepEqual(requests[0].body.page, { current: 1, size: 100 })
   })
 
-  it('syncAll requests a ~6-year window with start_time = now', async () => {
-    let captured: unknown = null
-    const c = new FitDaysClient({
-      fetchImpl: mockFetch((_url, init) => {
-        captured = JSON.parse(init?.body as string)
-        return {
-          body: { code: 0, data: { account: { uid: 1 }, ...emptyLists, weight_list: [] } },
-        }
-      }),
-    })
-    c.session = { token: 't', uid: 1 }
-    await c.syncAll()
-
-    const body = captured as { end_time: number, start_time: number }
-    const now = Math.floor(Date.now() / 1000)
-    assert.ok(Math.abs(body.start_time - now) < 5, 'start_time should be ≈ now')
-    assert.equal(body.start_time - body.end_time, 186624000)
-  })
-})
-
-describe('FitDaysClient — request', () => {
-  it('signs the URL with all expected query params', async () => {
-    let signedUrl = ''
-    const c = new FitDaysClient({
-      fetchImpl: mockFetch((url) => {
-        signedUrl = url
-        return { body: { code: 0, data: {} } }
-      }),
+  it('walks every page of weigh-ins', async () => {
+    const { client, requests } = loggedInClient((request) => {
+      const current = (request.body.page as { current: number }).current
+      return ok(page([weightRecord(String(current), 1800000000 - current)], current, 3))
     })
 
-    await c.request('api/whatever')
+    const records = await client.listAllWeightRecords({ includeBodyComposition: true })
 
-    const u = new URL(signedUrl)
-    const expectedParameters = [
-      'app_ver',
-      'client_id',
-      'country',
-      'device_model',
-      'language',
-      'os_type',
-      'request_id',
-      'source',
-      'timestamp',
-      'token',
-      'uid',
-      'sign',
-      'capp_ver',
-    ]
-    for (const parameter of expectedParameters) {
-      assert.ok(u.searchParams.has(parameter), `missing ${parameter}`)
-    }
-    assert.equal(u.searchParams.get('app_ver'), '1.21.0')
-    assert.equal(u.searchParams.get('capp_ver'), '1.21.0')
-    assert.match(u.searchParams.get('sign')!, /^[0-9a-f]{32}$/)
+    assert.deepEqual(records.map((record) => record.recordId), ['1', '2', '3'])
+    assert.equal(requests.length, 3)
+    assert.ok(requests.every((request) => Array.isArray(request.body.fields)))
   })
 
-  it('accepts code 200 alongside code 0', async () => {
-    const c = new FitDaysClient({
-      fetchImpl: mockFetch(() => ({ body: { code: 200, data: { ok: true } } })),
-    })
-    const res = await c.request<{ ok: boolean }>('api/x')
-    assert.equal(res.data.ok, true)
+  it('stops on an empty page even if the server reports more', async () => {
+    const { client, requests } = loggedInClient(() => ok(page([], 1, 5)))
+    assert.deepEqual(await client.listAllHeightRecords(), [])
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].path, '/api/app/module/height/measureRecord/getList')
+  })
+
+  it('lists height records by page', async () => {
+    const { client, requests } = loggedInClient(() => ok(page([], 1, 0)))
+    await client.listHeightRecords({ page: 3 })
+    assert.deepEqual(requests[0].body.page, { current: 3, size: 100 })
+  })
+
+  it('lists account users and devices', async () => {
+    const { client, requests } = loggedInClient((request) =>
+      request.path === '/api/app/account/user/getList' ?
+          ok(page([{ accountUserId: '2000001', isAdmin: 1, nickname: 'me' }], 1, 1)) :
+          ok(page([{ bleName: 'HC059', iotDeviceId: '300' }], 1, 1)))
+
+    const [users, devices] = [await client.listAccountUsers(), await client.listDevices()]
+
+    assert.equal(users[0].accountUserId, '2000001')
+    assert.equal(devices[0].iotDeviceId, '300')
+    assert.deepEqual(requests.map((request) => request.path), ['/api/app/account/user/getList', '/api/app/device/getList'])
   })
 })

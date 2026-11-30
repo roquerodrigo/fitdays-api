@@ -1,21 +1,8 @@
-import { mkdir, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { writeFile } from 'node:fs/promises'
 
 import { FitDaysClient } from '../client/fitdays-client.js'
-import { FULL_SYNC_WINDOW_SECONDS } from '../constants/api.js'
 
 const OUTPUT_PATH = 'sync-response.json'
-
-const formatDate = (unixSeconds: number): string =>
-  new Date(unixSeconds * 1000).toISOString().slice(0, 19).replace('T', ' ')
-
-const summarizeValue = (v: unknown): string => {
-  if (Array.isArray(v)) return `array(${v.length})`
-  if (v === null) return 'null'
-  if (typeof v === 'object') return `object(${Object.keys(v as object).length} keys)`
-  if (typeof v === 'string') return v.length > 60 ? `"${v.slice(0, 57)}..."` : `"${v}"`
-  return String(v)
-}
 
 const main = async (): Promise<void> => {
   process.loadEnvFile('.env')
@@ -27,29 +14,27 @@ const main = async (): Promise<void> => {
   }
 
   const client = new FitDaysClient({ region: 'us' })
-  console.log('→ login as', email)
+  console.log('→ login as', email, '(this signs the FitDays app out)')
   const session = await client.login(email, password)
-  console.log('  uid:', session.uid)
-  console.log('  token:', session.token.slice(0, 12) + '…')
+  console.log('  accountId:', session.accountId)
 
-  const now = Math.floor(Date.now() / 1000)
-  const startTime = now
-  const endTime = now - FULL_SYNC_WINDOW_SECONDS
-  console.log(`→ syncFromServer ${formatDate(endTime)} → ${formatDate(startTime)}`)
-  const sync = await client.syncFromServer({ endTime, startTime })
+  const account = await client.getAccountInfo()
+  const users = await client.listAccountUsers()
+  const devices = await client.listDevices()
+  const heights = await client.listAllHeightRecords()
+  const weights = await client.listAllWeightRecords({ includeBodyComposition: true })
 
-  await mkdir(dirname(OUTPUT_PATH), { recursive: true })
-  await writeFile(OUTPUT_PATH, JSON.stringify(sync, null, 2), 'utf8')
+  await writeFile(OUTPUT_PATH, JSON.stringify({ account, devices, heights, users, weights }, null, 2), 'utf8')
 
   console.log()
   console.log('=== Sync summary ===')
-  console.log('code:', sync.code, sync.msg ? `(${sync.msg})` : '')
-  if (sync.data && typeof sync.data === 'object') {
-    const entries = Object.entries(sync.data).sort(([a], [b]) => a.localeCompare(b))
-    const keyWidth = Math.max(...entries.map(([k]) => k.length), 0)
-    for (const [k, v] of entries) {
-      console.log(`  ${k.padEnd(keyWidth)}  ${summarizeValue(v)}`)
-    }
+  console.log('  users  ', users.length)
+  console.log('  devices', devices.length)
+  console.log('  heights', heights.length)
+  console.log('  weights', weights.length)
+  const latest = weights[0]
+  if (latest) {
+    console.log('  latest ', new Date(latest.dataAt * 1000).toISOString(), `${latest.weight} kg`)
   }
   console.log()
   console.log('saved to:', OUTPUT_PATH)

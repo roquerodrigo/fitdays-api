@@ -1,7 +1,7 @@
 {
   "name": "fitdays-api",
   "version": "1.1.0",
-  "description": "Unofficial TypeScript SDK for the FitDays API - login, sync, and full response typings.",
+  "description": "Unofficial TypeScript SDK for the FitDays 2.0 API - login, weigh-ins with body composition, and full response typings.",
   "keywords": [
     "fitdays",
     "icomon",
@@ -45,7 +45,6 @@
     "lint": "eslint --fix",
     "test": "tsc && node --test --experimental-test-coverage --test-coverage-include='dist/client/**' --test-coverage-include='dist/utils/**' --test-coverage-include='dist/errors/**' --test-coverage-include='dist/constants/**' --test-coverage-lines=90 --test-coverage-functions=90 --test-coverage-branches=80 dist/tests/*.test.js",
     "test:sync": "tsc && node dist/scripts/test-sync.js",
-    "verify-sign": "tsc && node dist/scripts/verify-sign.js",
     "prepack": "npm run build:publish",
     "prepublishOnly": "npm run lint && npm test"
   },
