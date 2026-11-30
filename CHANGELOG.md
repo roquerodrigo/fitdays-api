@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0](https://github.com/roquerodrigo/fitdays-api/compare/v1.0.4...v1.1.0) (2026-11-30)
+
+Accounts migrated to FitDays 2.0 now produce a dedicated FitDaysAccountMigratedError instead of a generic API error.
+
+### New features
+
+- FitDaysClient now throws FitDaysAccountMigratedError, a subclass of FitDaysApiError, when an account has moved to FitDays 2.0 and the legacy API answers with code 11052; the message points to fitdays-api 2. ([#71](https://github.com/roquerodrigo/fitdays-api/pull/71))
+- The ACCOUNT_MIGRATED_CODE constant is now exported alongside the new error class. ([#71](https://github.com/roquerodrigo/fitdays-api/pull/71))
+
 ## [1.0.4](https://github.com/roquerodrigo/fitdays-api/compare/v1.0.3...v1.0.4) (2026-09-07)
 
 
