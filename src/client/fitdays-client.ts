@@ -43,6 +43,7 @@ export class FitDaysClient {
 
   private readonly fetchImpl: typeof fetch
   private readonly onSessionChange?: (session: Session) => void
+  private refreshPromise: null | Promise<Session> = null
 
   constructor(opts: ClientOptions = {}) {
     const region = opts.region ?? 'us'
@@ -100,14 +101,16 @@ export class FitDaysClient {
     return this.storeSession(data, data.accountInfo.accountId)
   }
 
-  /** Trade the refresh token for a new token pair. Called on its own when the access token expires. */
+  /**
+   * Trade the refresh token for a new token pair. Called on its own when the
+   * access token expires; concurrent calls share one refresh, because the
+   * server rejects a refresh token once it has been used.
+   */
   public refreshSession = async (): Promise<Session> => {
-    const session = this.requireSession()
-    const { data } = await this.send<TokenData>(REFRESH_PATH, { refreshToken: session.refreshToken })
-    if (!data?.accessInfo?.accessToken || !data.refreshInfo?.refreshToken) {
-      throw new FitDaysApiError(0, data, 'Failed to refresh the session: response is missing the tokens')
-    }
-    return this.storeSession(data, session.accountId)
+    this.refreshPromise ??= this.rotateTokens().finally(() => {
+      this.refreshPromise = null
+    })
+    return this.refreshPromise
   }
 
   /**
@@ -115,13 +118,13 @@ export class FitDaysClient {
    * refreshed once and the request replayed.
    */
   public request = async <T = unknown>(path: string, body: unknown = {}): Promise<ApiResponse<T>> => {
-    this.requireSession()
+    const { accessToken } = this.requireSession()
     try {
       return await this.send<T>(path, body)
     } catch (error) {
       if (!(error instanceof FitDaysApiError) || error.code !== ACCESS_TOKEN_INVALID_CODE) throw error
     }
-    await this.refreshSession()
+    if (this.session?.accessToken === accessToken) await this.refreshSession()
     return this.send<T>(path, body)
   }
 
@@ -165,6 +168,15 @@ export class FitDaysClient {
   private requireSession = (): Session => {
     if (!this.session) throw new Error('Not logged in: call login() first or assign client.session')
     return this.session
+  }
+
+  private rotateTokens = async (): Promise<Session> => {
+    const session = this.requireSession()
+    const { data } = await this.send<TokenData>(REFRESH_PATH, { refreshToken: session.refreshToken })
+    if (!data?.accessInfo?.accessToken || !data.refreshInfo?.refreshToken) {
+      throw new FitDaysApiError(0, data, 'Failed to refresh the session: response is missing the tokens')
+    }
+    return this.storeSession(data, session.accountId)
   }
 
   private send = async <T>(path: string, body: unknown): Promise<ApiResponse<T>> => {

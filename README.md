@@ -86,7 +86,7 @@ console.log(`${weights.length} weigh-ins, latest ${weights[0]?.weight} kg`)
 | `refreshTokenExpiresAt` | unix seconds                                 |
 | `accountId`             | the account that logged in                   |
 
-When a request fails because the access token expired, the client refreshes it once and replays the request. **Both tokens rotate on every refresh** and the previous refresh token stops working, so persist the session from `onSessionChange`:
+When a request fails because the access token expired, the client refreshes it once and replays the request. Concurrent requests share a single refresh. **Both tokens rotate on every refresh** and the previous refresh token stops working, so persist the session from `onSessionChange`:
 
 ```ts
 const client = new FitDaysClient({
