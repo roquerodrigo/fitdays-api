@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.0.1](https://github.com/roquerodrigo/fitdays-api/compare/v2.0.0...v2.0.1) (2026-11-30)
+
+### Bug fixes
+
+- Parallel requests made with an expired access token no longer fail with a rejected refresh token; they now share a single session refresh and succeed. ([#74](https://github.com/roquerodrigo/fitdays-api/pull/74))
+
 ## [2.0.0](https://github.com/roquerodrigo/fitdays-api/compare/v1.1.0...v2.0.0) (2026-11-30)
 
 Version 2 moves the SDK to the FitDays 2.0 API, dropping legacy API support and changing the login session and record formats.
