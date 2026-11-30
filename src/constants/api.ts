@@ -1,13 +1,16 @@
 import type { Region, RegionLocale } from '../types/client.js'
 
-export const APP_VER = '1.21.0'
-export const DEFAULT_DEVICE_MODEL = 'AndroidSDKbuiltforarm64-6.0'
-export const USER_AGENT = 'okhttp/4.9.3'
+export const APP = 'Fitdays2'
+export const APP_PACKAGE = 'cn.fitdays.fitdays'
+export const APP_VER = '2.0.4'
+export const DEFAULT_DEVICE_MODEL = 'Pixel 8'
+export const DEVICE_OS = 'android'
+export const USER_AGENT = `Fitdays/${APP_VER}`
 
 export const REGION_HOSTS: Record<Region, string> = {
-  cn: 'https://online.fitdays.cn',
-  eu: 'https://online-eu.fitdays.cn',
-  us: 'https://online-us.fitdays.cn',
+  cn: 'https://cn-api.fitdays.com',
+  eu: 'https://eu-api.fitdays.com',
+  us: 'https://us-api.fitdays.com',
 }
 
 export const REGION_LOCALES: Record<Region, RegionLocale> = {
@@ -16,8 +19,8 @@ export const REGION_LOCALES: Record<Region, RegionLocale> = {
   us: { country: 'US', language: 'en' },
 }
 
-/** Default sync window (~6 years / 2160 days) used by `syncAll()`. */
-export const FULL_SYNC_WINDOW_SECONDS = 186624000
+/** Largest page the SDK asks for when it walks every page of a list. */
+export const PAGE_SIZE = 100
 
-/** Returned by the legacy API once an account has moved to the FitDays 2.0 backend. */
-export const ACCOUNT_MIGRATED_CODE = 11052
+export const ACCESS_TOKEN_INVALID_CODE = 10604
+export const REFRESH_TOKEN_INVALID_CODE = 10605

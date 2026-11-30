@@ -5,7 +5,11 @@ export type ClientOptions = {
   deviceModel?: string
   fetchImpl?: typeof fetch
   language?: string
+  /** Called whenever `login()` or a token refresh replaces the session, so it can be persisted. */
+  onSessionChange?: (session: Session) => void
   region?: Region
+  /** IANA time zone sent to the server. Defaults to the host's zone. */
+  timezone?: string
 }
 
 export type Region = 'cn' | 'eu' | 'us'
@@ -15,8 +19,13 @@ export type RegionLocale = {
   language: string
 }
 
+/** Tokens of a login. Both tokens rotate on every refresh. */
 export type Session = {
-  refreshToken?: string
-  token: string
-  uid: number
+  accessToken: string
+  /** Unix seconds. */
+  accessTokenExpiresAt: number
+  accountId: string
+  refreshToken: string
+  /** Unix seconds. */
+  refreshTokenExpiresAt: number
 }

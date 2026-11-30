@@ -4,21 +4,24 @@
 
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-db61a2?logo=githubsponsors&logoColor=white&style=for-the-badge)](https://github.com/sponsors/roquerodrigo)
 
-Unofficial TypeScript SDK for the FitDays API.
+Unofficial TypeScript SDK for the FitDays 2.0 API.
 
-Covers email/phone login and data sync (`syncFromServer`), with full typings for the response — including automatic JSON parsing of the `ext_data` field on weight measurements.
-
-> [!IMPORTANT]
-> Version 1.x only supports the **legacy** FitDays API. Updating the phone app to FitDays 2.0 moves the account to a new backend: the legacy API then rejects it with `FitDaysAccountMigratedError` (code `11052`) or, on some servers, keeps answering with the data frozen at the migration date. Migrated accounts need fitdays-api 2.
+Covers login with automatic token refresh, weigh-ins with full body composition, height records, profiles and devices, with typings for every response.
 
 ```ts
 import { FitDaysClient } from 'fitdays-api'
 
 const client = new FitDaysClient({ region: 'us' })
 await client.login('foo@example.com', 'my-password')
-const sync = await client.syncAll()
-console.log(sync.data.weight_list[0]?.weight_kg)
+const weights = await client.listAllWeightRecords({ includeBodyComposition: true })
+console.log(weights[0]?.weight, weights[0]?.bodyCompositionInfo?.bodyFat)
 ```
+
+> [!IMPORTANT]
+> Version 2 talks only to the **FitDays 2.0** backend, where accounts move when the phone app is updated to FitDays 2.0. For accounts still on the legacy backend, use [fitdays-api 1.x](https://www.npmjs.com/package/fitdays-api/v/1.1.0).
+
+> [!WARNING]
+> The FitDays 2.0 backend keeps **one session per account**. Logging in with the SDK signs the phone app out, and logging in to the app again invalidates the SDK's tokens. Store the session and reuse it instead of logging in on every run.
 
 ---
 
@@ -26,13 +29,15 @@ console.log(sync.data.weight_list[0]?.weight_kg)
 
 1. [Install & requirements](#install--requirements)
 2. [Quick start](#quick-start)
-3. [API — `FitDaysClient`](#api--fitdaysclient)
-4. [Sync response types](#sync-response-types)
-5. [Error handling](#error-handling)
-6. [Recipes](#recipes)
-7. [Project layout](#project-layout)
-8. [Scripts](#scripts)
-9. [Disclaimer](#disclaimer)
+3. [Session](#session)
+4. [API — `FitDaysClient`](#api--fitdaysclient)
+5. [Response types](#response-types)
+6. [Error handling](#error-handling)
+7. [Recipes](#recipes)
+8. [Migrating from 1.x](#migrating-from-1x)
+9. [Project layout](#project-layout)
+10. [Scripts](#scripts)
+11. [Disclaimer](#disclaimer)
 
 ---
 
@@ -42,8 +47,7 @@ console.log(sync.data.weight_list[0]?.weight_kg)
 - TypeScript ≥ 5.5 (optional — works fine in plain JS too).
 
 ```sh
-npm install
-npm run build
+npm install fitdays-api
 ```
 
 ---
@@ -55,20 +59,41 @@ import { FitDaysClient } from 'fitdays-api'
 
 const client = new FitDaysClient({ region: 'us' })
 
-// Login (the plaintext password is hashed internally)
+// The plaintext password is hashed internally
 const session = await client.login('foo@example.com', 'my-password')
-console.log('uid:', session.uid)
+console.log('account:', session.accountId)
 
-// Pull ~6 years of data
-const sync = await client.syncAll()
-console.log(`${sync.data.weight_list.length} measurements`)
+// The profile that is active in the app
+const { activeAccountUserId } = await client.getAccountInfo()
 
-// Custom window (unix-seconds; startTime is the UPPER bound)
-const now = Math.floor(Date.now() / 1000)
-const week = await client.syncFromServer({
-  endTime: now - 7 * 86400,
-  startTime: now,
+// Every weigh-in of that profile, newest first, with body composition
+const weights = (await client.listAllWeightRecords({ includeBodyComposition: true }))
+  .filter((record) => record.accountUserId === activeAccountUserId)
+console.log(`${weights.length} weigh-ins, latest ${weights[0]?.weight} kg`)
+```
+
+---
+
+## Session
+
+`login()` returns a `Session`:
+
+| field                   | description                                  |
+| ----------------------- | -------------------------------------------- |
+| `accessToken`           | sent on every request; lasts 12 hours        |
+| `accessTokenExpiresAt`  | unix seconds                                 |
+| `refreshToken`          | trades for a new token pair; lasts one year  |
+| `refreshTokenExpiresAt` | unix seconds                                 |
+| `accountId`             | the account that logged in                   |
+
+When a request fails because the access token expired, the client refreshes it once and replays the request. **Both tokens rotate on every refresh** and the previous refresh token stops working, so persist the session from `onSessionChange`:
+
+```ts
+const client = new FitDaysClient({
+  onSessionChange: (session) => writeFile('session.json', JSON.stringify(session)),
 })
+client.session = JSON.parse(await readFile('session.json', 'utf8'))
+await client.listAllWeightRecords()
 ```
 
 ---
@@ -81,115 +106,91 @@ const week = await client.syncFromServer({
 new FitDaysClient(opts?: ClientOptions)
 ```
 
-| option        | default                          | description                                                |
-| ------------- | -------------------------------- | ---------------------------------------------------------- |
-| `region`      | `'us'`                           | `'us'` \| `'eu'` \| `'cn'` — picks the API host            |
-| `baseUrl`     | derived from `region`            | overrides the host (useful for tests or new hosts)         |
-| `country`     | `'CN'` for `cn`, otherwise `'US'` | sent as the `country` query param                          |
-| `language`    | `'zh'` for `cn`, otherwise `'en'` | sent as the `language` query param                         |
-| `deviceModel` | `'AndroidSDKbuiltforarm64-6.0'`  | sent as the `device_model` query param                     |
-| `clientId`    | generated (uppercase MD5 of UUID) | identifies the client "device"                            |
-| `fetchImpl`   | `globalThis.fetch`               | inject for tests or to use `undici` / `node-fetch`         |
-
-### Public properties
-
-```
-client.baseUrl       string — auto-updated on a 302 redirect
-client.clientId      readonly string
-client.country       readonly string
-client.deviceModel   readonly string
-client.language      readonly string
-client.session       Session | null — populated by login
-```
-
-To "log in" without calling `login()` (e.g. reusing a saved token):
-
-```
-client.session = { token: '...', uid: 12345, refreshToken: '...' }
-```
+| option            | default                           | description                                              |
+| ----------------- | --------------------------------- | -------------------------------------------------------- |
+| `region`          | `'us'`                            | `'us'` \| `'eu'` \| `'cn'` — picks the API host          |
+| `baseUrl`         | derived from `region`             | overrides the host (useful for tests)                    |
+| `country`         | `'CN'` for `cn`, otherwise `'US'` | sent as the `X-Wl-Country` header                        |
+| `language`        | `'zh'` for `cn`, otherwise `'en'` | sent as the `X-Wl-Language` header                       |
+| `timezone`        | the host's IANA time zone         | sent as the `X-Wl-Timezone` header                       |
+| `deviceModel`     | `'Pixel 8'`                       | sent as the `X-Wl-Device-Model` header                   |
+| `clientId`        | generated (uppercase MD5 of UUID) | identifies the client "device"                           |
+| `onSessionChange` | none                              | called with every new session (login or token refresh)   |
+| `fetchImpl`       | `globalThis.fetch`                | inject for tests or to use `undici` / `node-fetch`       |
 
 ### Methods
 
 ```ts
 interface FitDaysClient {
-  login(email: string, password: string): Promise<Session>
-  loginWithPhone(phone: string, password: string): Promise<Session>
-  syncFromServer(opts: { endTime: number, startTime: number }): Promise<ApiResponse<SyncFromServerData>>
-  syncAll(): Promise<ApiResponse<SyncFromServerData>>
+  login(identifier: string, password: string): Promise<Session>
+  refreshSession(): Promise<Session>
+  getAccountInfo(): Promise<AccountInfo>
+  listAccountUsers(): Promise<AccountUser[]>
+  listDevices(): Promise<Device[]>
+  listWeightRecords(opts?: WeightListOptions): Promise<Page<WeightRecord>>
+  listAllWeightRecords(opts?: { includeBodyComposition?: boolean }): Promise<WeightRecord[]>
+  listHeightRecords(opts?: PageOptions): Promise<Page<HeightRecord>>
+  listAllHeightRecords(): Promise<HeightRecord[]>
   request<T>(path: string, body?: unknown): Promise<ApiResponse<T>>
 }
 ```
 
-Every method throws [`FitDaysApiError`](#error-handling) when the response carries an error code.
-
-#### `request<T>(path, body)`
-
-Low-level helper for any endpoint that uses the same signing scheme. It pulls the token and `client_id` from the current session automatically:
-
-```
-const res = await client.request<{ items: unknown[] }>('api/some/endpoint', { foo: 1 })
-```
-
-Handles `code: 302` redirects automatically (updates `client.baseUrl` and replays the request).
-
-#### `syncFromServer({ endTime, startTime })`
-
-Heads-up: by server convention, **`startTime` is the most-recent bound** and `endTime` is the oldest (both in unix-seconds). `syncAll()` is shorthand for `[now - ~6 years, now]`.
-
-The SDK automatically parses `weight_list[i].ext_data`, including `null` values. Missing response lists are returned as empty arrays.
+- Lists are newest first and cover every profile of the account; filter by `accountUserId`.
+- `listWeightRecords` / `listHeightRecords` return one page (`page` is 1-based, `pageSize` defaults to 100) plus the server's paging info. The `listAll*` variants walk every page.
+- Weigh-ins carry only the weight unless `includeBodyComposition` is set.
+- `request()` is a low-level authenticated POST to any endpoint, with the same token refresh.
 
 ---
 
-## Sync response types
+## Response types
 
 ```ts
 import type {
-  SyncFromServerData,
-  WeightRecord,
-  WeightExtData,
-  HeightRecord,
-  Device,
-  BindDevice,
   AccountInfo,
-  User,
+  AccountUser,
+  BodyComposition,
+  Device,
+  HeightRecord,
+  Page,
+  Session,
+  WeightRecord,
 } from 'fitdays-api'
 ```
 
-| type                    | content                                                       |
-| ----------------------- | ------------------------------------------------------------- |
-| `SyncFromServerData`    | root object with `account` and response lists                 |
-| `AccountInfo`           | account record (uid, email, server_id, configs, …) + sub-users |
-| `User`                  | sub-user (suid, nickname, sex, birthday, height, photo)       |
-| `Device` / `BindDevice` | physical device and its account binding                       |
-| `WeightRecord`          | one body-composition measurement                              |
-| `WeightExtData`         | parsed shape of present `ext_data` inside each `WeightRecord` |
-| `HeightRecord`          | one height measurement                                        |
+| type              | content                                                                  |
+| ----------------- | ------------------------------------------------------------------------ |
+| `AccountInfo`     | the account (`username`, `activeAccountUserId`, `adminAccountUserId`, …) |
+| `AccountUser`     | a profile under the account (`accountUserId`, `nickname`, `isAdmin`)     |
+| `Device`          | a bound scale (`model`, `bleName`, `mac`, `sn`, `iotDeviceId`, …)        |
+| `WeightRecord`    | one weigh-in (`weight`, `weightLb`, `dataAt`, `accountUserId`, …)        |
+| `BodyComposition` | `bodyCompositionInfo` of a weigh-in                                      |
+| `HeightRecord`    | one height measurement (`height`, `heightInch`, `dataAt`, …)             |
 
-Lists with too few observed samples stay typed as `Record<string, unknown>[]` (`RulerRecord`, `BalanceRecord`, `GravityRecord`, `ImpedanceRecord`, `HrRecord`, `SkipRecord`, `Product`). Once you capture a populated response, tighten them in `src/types/sync.ts`.
+`BodyComposition` holds `bmi`, `bodyFat`, `fatMass`, `lbm`, `muscle`, `muscleMass`, `skeletalMuscle`, `skeletalMuscleMass`, `boneMass`, `protein`, `proteinMass`, `water`, `waterMass`, `subcutaneousFat`, `subcutaneousFatMass`, `visceralFat`, `bmr`, `physicalAge`, `bodyScore`, `bodyType`, `obesityDegree`, `smi` and `whr`. Keys ending in `Mass` are kilograms; `bodyFat`, `muscle`, `skeletalMuscle`, `water`, `protein` and `subcutaneousFat` are percentages.
 
-If you need the un-parsed shape, use `WeightRecordRaw` / `SyncFromServerDataRaw` (same fields, but conditional fields may be absent or `null`). The helpers `parseWeightRecord` and `parseSyncFromServerData` are exported as well.
+All timestamps (`dataAt`, `createdAt`, `bindAt`, …) are unix seconds.
 
 ---
 
 ## Error handling
 
-`FitDaysApiError extends Error` is thrown when:
+`FitDaysApiError extends Error` is thrown when the API answers with a `code` other than `0` — including on HTTP 4xx responses, which carry a JSON body — or when the body is not JSON. `code` holds the server's code and `response` the full body.
 
-- The API returns a `code` other than `0` or `200`.
-- The response body is not JSON.
-- The server returned a redirect (`302`) without a `domain` field.
-- A successful login response is missing `token` and `uid`.
-
-`FitDaysAccountMigratedError` (a subclass) is thrown when the API answers `11052`: the account moved to FitDays 2.0, which 1.x does not support.
+| code    | meaning                                                         |
+| ------- | --------------------------------------------------------------- |
+| `20001` | the account does not exist                                      |
+| `10303` | a request parameter is missing (the message names it)          |
+| `10604` | access token invalid or expired (refreshed automatically once)  |
+| `10605` | refresh token invalid or expired — log in again                 |
 
 ```ts
-import { FitDaysApiError } from 'fitdays-api'
+import { FitDaysApiError, REFRESH_TOKEN_INVALID_CODE } from 'fitdays-api'
 
 try {
-  await client.login(email, password)
+  await client.listAllWeightRecords()
 } catch (err) {
-  if (err instanceof FitDaysApiError) {
-    console.error('code', err.code, 'response', err.response)
+  if (err instanceof FitDaysApiError && err.code === REFRESH_TOKEN_INVALID_CODE) {
+    await client.login(email, password)
   } else {
     throw err
   }
@@ -200,33 +201,40 @@ try {
 
 ## Recipes
 
-### Reuse a saved session
+### Latest weigh-in of the active profile
 
-```
-const client = new FitDaysClient({ region: 'us' })
-client.session = JSON.parse(await readFile('session.json', 'utf8'))
-await client.syncAll()
-```
-
-### Filter recent, non-deleted measurements for the active user
-
-```
-const sync = await client.syncAll()
-const activeUid = sync.data.account.active_suid
-const meAndRecent = sync.data.weight_list
-  .filter((w) => w.suid === activeUid && w.is_deleted === 0)
-  .sort((a, b) => b.measured_time - a.measured_time)
+```ts
+const { activeAccountUserId } = await client.getAccountInfo()
+const { list } = await client.listWeightRecords({ includeBodyComposition: true, pageSize: 20 })
+const latest = list.find((record) => record.accountUserId === activeAccountUserId)
 ```
 
 ### Custom `fetch` for request logging
 
-```
+```ts
 const verboseFetch: typeof fetch = (input, init) => {
   console.log('→', input)
   return fetch(input, init)
 }
 const client = new FitDaysClient({ fetchImpl: verboseFetch })
 ```
+
+---
+
+## Migrating from 1.x
+
+Version 2 replaces the legacy API with the FitDays 2.0 one; the two serve different accounts and nothing carries over.
+
+| 1.x                                       | 2.x                                                         |
+| ----------------------------------------- | ----------------------------------------------------------- |
+| `login(email, password)` → `{ token, uid }` | `login(identifier, password)` → `Session`                  |
+| `syncAll()` / `syncFromServer()`          | `listAllWeightRecords()`, `listAllHeightRecords()`, `listAccountUsers()`, `listDevices()` |
+| `weight_list[i].weight_kg`, `bfr`, `uvi`, … | `weight`, `bodyCompositionInfo.bodyFat`, `bodyCompositionInfo.visceralFat`, … |
+| `measured_time`                           | `dataAt`                                                    |
+| `suid`                                    | `accountUserId` (a string)                                  |
+| `ext_data` reference ranges               | not available                                               |
+| `FitDaysAccountMigratedError`             | removed — 2.x is the API those accounts need                |
+| `buildSign`, `javaUrlEncode`, `SIGN_SECRET`, `PASSWORD_SALT`, `hashPassword` | removed — requests are not signed |
 
 ---
 
@@ -237,25 +245,22 @@ src/
 ├── client/
 │   └── fitdays-client.ts   FitDaysClient
 ├── constants/
-│   ├── api.ts              APP_VER, REGION_HOSTS, FULL_SYNC_WINDOW_SECONDS, …
-│   └── sign.ts             SIGN_SECRET, PASSWORD_SALT
+│   ├── api.ts              REGION_HOSTS, APP_VER, PAGE_SIZE, error codes, …
+│   └── password.ts         LEGACY_PASSWORD_SALT
 ├── errors/
-│   ├── account-migrated-error.ts  FitDaysAccountMigratedError
 │   └── api-error.ts        FitDaysApiError
 ├── scripts/
-│   ├── test-sync.ts        run a real sync (reads .env)
-│   └── verify-sign.ts      checks the signer against a known vector
+│   └── test-sync.ts        run a real login + listing (reads .env)
 ├── tests/                  unit tests (node:test)
 ├── types/
-│   ├── api.ts              ApiResponse, LoginData
-│   ├── client.ts           Region, ClientOptions, Session
-│   ├── sign.ts             SignParams
-│   └── sync.ts             syncFromServer response types
+│   ├── account.ts          AccountInfo, AccountUser
+│   ├── api.ts              ApiResponse, Page, PageOptions
+│   ├── auth.ts             login and token-refresh responses
+│   ├── client.ts           ClientOptions, Region, Session
+│   ├── device.ts           Device
+│   └── measurements.ts     WeightRecord, BodyComposition, HeightRecord
 ├── utils/
-│   ├── crypto.ts           md5Hex, hashPassword, newClientId, newRequestId
-│   ├── encode.ts           javaUrlEncode
-│   ├── parse-sync.ts       parseWeightRecord, parseSyncFromServerData
-│   └── sign.ts             buildSign
+│   └── crypto.ts           md5Hex, hashPassword, hashLegacyPassword, newClientId
 └── fitdays-api.ts          entry point — re-exports the public API
 ```
 
@@ -263,13 +268,12 @@ src/
 
 ## Scripts
 
-| script                | what it does                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `npm run build`       | compiles with `tsc` to `dist/`                                                                                |
-| `npm run lint`        | ESLint (typescript-eslint + perfectionist + stylistic) with `--fix`                                          |
-| `npm test`            | compiles + runs the native Node tests with coverage. Fails below 90% lines/funcs or 80% branches              |
-| `npm run verify-sign` | checks the signer against a known vector                                                                      |
-| `npm run test:sync`   | full login + sync against the real server (reads `FITDAYS_EMAIL` / `FITDAYS_PASSWORD` from `.env`); writes the response to `sync-response.json` |
+| script              | what it does                                                                                                         |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `npm run build`     | compiles with `tsc` to `dist/`                                                                                       |
+| `npm run lint`      | ESLint (typescript-eslint + perfectionist + stylistic) with `--fix`                                                 |
+| `npm test`          | compiles + runs the native Node tests with coverage. Fails below 90% lines/funcs or 80% branches                     |
+| `npm run test:sync` | real login + listing against the live server (reads `FITDAYS_EMAIL` / `FITDAYS_PASSWORD` from `.env`); writes `sync-response.json`. Signs the phone app out |
 
 To use `test:sync`, create a `.env` file (already in `.gitignore`):
 
