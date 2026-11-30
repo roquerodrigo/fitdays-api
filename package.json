@@ -1,6 +1,6 @@
 {
   "name": "fitdays-api",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Unofficial TypeScript SDK for the FitDays 2.0 API - login, weigh-ins with body composition, and full response typings.",
   "keywords": [
     "fitdays",

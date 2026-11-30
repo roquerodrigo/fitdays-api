@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.0.0](https://github.com/roquerodrigo/fitdays-api/compare/v1.1.0...v2.0.0) (2026-11-30)
+
+Version 2 moves the SDK to the FitDays 2.0 API, dropping legacy API support and changing the login session and record formats.
+
+### Breaking changes
+
+- The legacy FitDays API is no longer supported. syncFromServer, syncAll, the snake_case sync types, request signing helpers and FitDaysAccountMigratedError are removed; accounts still on the legacy backend must stay on fitdays-api 1.x. ([#70](https://github.com/roquerodrigo/fitdays-api/pull/70))
+- login() now returns a new Session shape, and records use camelCase fields such as weight, dataAt, accountUserId and bodyCompositionInfo instead of the old snake_case fields. ([#70](https://github.com/roquerodrigo/fitdays-api/pull/70))
+
+### New features
+
+- FitDaysClient now works with the FitDays 2.0 backend, so accounts migrated by updating the phone app can log in and retrieve their data again. ([#70](https://github.com/roquerodrigo/fitdays-api/pull/70))
+- New methods list weigh-ins with optional body composition, height records, profiles, devices and account info, with typings for every response. ([#70](https://github.com/roquerodrigo/fitdays-api/pull/70))
+- Expired access tokens are refreshed automatically, and each rotated session is reported through the onSessionChange option so it can be stored and reused. ([#70](https://github.com/roquerodrigo/fitdays-api/pull/70))
+
 ## [1.1.0](https://github.com/roquerodrigo/fitdays-api/compare/v1.0.4...v1.1.0) (2026-11-30)
 
 Accounts migrated to FitDays 2.0 now produce a dedicated FitDaysAccountMigratedError instead of a generic API error.
