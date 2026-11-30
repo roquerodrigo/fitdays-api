@@ -216,6 +216,49 @@ describe('FitDaysClient — session refresh', () => {
     assert.equal(requests[2].headers['x-access-token'], 'access-2')
   })
 
+  it('shares one refresh between concurrent requests with an expired token', async () => {
+    const { client, requests } = loggedInClient((request) => {
+      if (request.path === '/api/token/refreshAccessToken') return ok(tokenData('2'))
+      if (request.headers['x-access-token'] === 'access-1') {
+        return { body: { code: 10604, data: {}, msg: 'AccessToken 无效或过期' }, status: 401 }
+      }
+      return ok({ accountId: '1000001' })
+    })
+
+    await Promise.all([client.getAccountInfo(), client.getAccountInfo(), client.getAccountInfo()])
+
+    assert.equal(requests.filter((request) => request.path === '/api/token/refreshAccessToken').length, 1)
+    assert.equal(client.session?.refreshToken, 'refresh-2')
+  })
+
+  it('replays without refreshing when another request already rotated the tokens', async () => {
+    let releaseStaleResponse = (): void => {}
+    const staleResponse = new Promise<void>((resolve) => {
+      releaseStaleResponse = resolve
+    })
+    const requests: string[] = []
+    const fetchImpl = (async (input: Request | string | URL, init?: RequestInit) => {
+      const path = new URL(input.toString()).pathname
+      const token = (init?.headers as Record<string, string>)['x-access-token']
+      requests.push(path)
+      if (path === '/api/token/refreshAccessToken') return Response.json({ code: 0, data: tokenData('2') })
+      if (token === 'access-1') {
+        if (path === '/slow') await staleResponse
+        return Response.json({ code: 10604, data: {}, msg: 'AccessToken 无效或过期' }, { status: 401 })
+      }
+      return Response.json({ code: 0, data: { path } })
+    }) as typeof fetch
+    const client = new FitDaysClient({ fetchImpl, timezone: 'UTC' })
+    client.session = { ...session }
+
+    const slow = client.request('slow')
+    await client.request('fast')
+    releaseStaleResponse()
+    await slow
+
+    assert.deepEqual(requests, ['/slow', '/fast', '/api/token/refreshAccessToken', '/fast', '/slow'])
+  })
+
   it('surfaces an expired refresh token', async () => {
     const { client } = loggedInClient((request) =>
       request.path === '/api/token/refreshAccessToken' ?
