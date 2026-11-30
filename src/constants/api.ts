@@ -18,3 +18,6 @@ export const REGION_LOCALES: Record<Region, RegionLocale> = {
 
 /** Default sync window (~6 years / 2160 days) used by `syncAll()`. */
 export const FULL_SYNC_WINDOW_SECONDS = 186624000
+
+/** Returned by the legacy API once an account has moved to the FitDays 2.0 backend. */
+export const ACCOUNT_MIGRATED_CODE = 11052

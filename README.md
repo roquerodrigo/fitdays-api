@@ -8,6 +8,9 @@ Unofficial TypeScript SDK for the FitDays API.
 
 Covers email/phone login and data sync (`syncFromServer`), with full typings for the response — including automatic JSON parsing of the `ext_data` field on weight measurements.
 
+> [!IMPORTANT]
+> Version 1.x only supports the **legacy** FitDays API. Updating the phone app to FitDays 2.0 moves the account to a new backend: the legacy API then rejects it with `FitDaysAccountMigratedError` (code `11052`) or, on some servers, keeps answering with the data frozen at the migration date. Migrated accounts need fitdays-api 2.
+
 ```ts
 import { FitDaysClient } from 'fitdays-api'
 
@@ -177,6 +180,8 @@ If you need the un-parsed shape, use `WeightRecordRaw` / `SyncFromServerDataRaw`
 - The server returned a redirect (`302`) without a `domain` field.
 - A successful login response is missing `token` and `uid`.
 
+`FitDaysAccountMigratedError` (a subclass) is thrown when the API answers `11052`: the account moved to FitDays 2.0, which 1.x does not support.
+
 ```ts
 import { FitDaysApiError } from 'fitdays-api'
 
@@ -235,6 +240,7 @@ src/
 │   ├── api.ts              APP_VER, REGION_HOSTS, FULL_SYNC_WINDOW_SECONDS, …
 │   └── sign.ts             SIGN_SECRET, PASSWORD_SALT
 ├── errors/
+│   ├── account-migrated-error.ts  FitDaysAccountMigratedError
 │   └── api-error.ts        FitDaysApiError
 ├── scripts/
 │   ├── test-sync.ts        run a real sync (reads .env)
