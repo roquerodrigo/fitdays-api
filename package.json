@@ -51,13 +51,13 @@
   "dependencies": {},
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@stylistic/eslint-plugin": "6.0.1",
-    "@types/node": "26.6.11",
+    "@stylistic/eslint-plugin": "6.1.0",
+    "@types/node": "26.6.12",
     "eslint": "10.16.0",
     "eslint-plugin-perfectionist": "5.14.0",
     "globals": "17.15.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.74.0"
+    "typescript-eslint": "8.75.0"
   },
   "engines": {
     "node": ">=22.0.0"
