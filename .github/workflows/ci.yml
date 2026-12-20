@@ -16,6 +16,8 @@ permissions:
 jobs:
   lint:
     uses: roquerodrigo/workflows/.github/workflows/node-lint.yml@main
+    with:
+      script: lint
 
   build:
     needs: lint

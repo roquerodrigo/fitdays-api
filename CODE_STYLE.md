@@ -1,7 +1,8 @@
 # Code Style Guide
 
 Style conventions for the `fitdays-api` TypeScript SDK. Run `npm run lint`
-before committing — it executes ESLint with `--fix`. `npm test` follows
+before committing — it runs `tsc --noEmit`, oxlint and the Prettier check
+and fixes nothing; `npm run format` applies the fixes. `npm test` follows
 (`tsc` + `node --test` with the 90 % coverage gate enforced by
 `--test-coverage-lines=90`).
 
@@ -71,32 +72,32 @@ The package ships its types via `"types": "dist/fitdays-api.d.ts"` in
   relative imports — Node's NodeNext resolver requires it:
 
   ```ts
-  import { hashPassword } from './utils/crypto.js'   // ✓
-  import { hashPassword } from './utils/crypto'      // ✗ runtime resolution fails
+  import { hashPassword } from './utils/crypto.js'; // ✓
+  import { hashPassword } from './utils/crypto'; // ✗ runtime resolution fails
   ```
 
 - Type-only imports use `import type`:
 
   ```ts
-  import type { WeightRecord } from './types/measurements.js'
+  import type { WeightRecord } from './types/measurements.js';
   ```
 
-- `eslint-plugin-perfectionist` enforces import ordering; let `npm run lint`
-  fix it instead of arranging by hand.
+- perfectionist (through oxlint) enforces import ordering; let
+  `npm run format` fix it instead of arranging by hand.
 
 ## Docstrings
 
 - TSDoc comments on every exported symbol that's part of the public surface.
 - Keep them short — a single sentence is usually enough. Describe the
-  *contract* or the *why*, not the obvious implementation.
+  _contract_ or the _why_, not the obvious implementation.
 - Don't restate types — TypeScript already does that. Skip
   `@param`/`@returns` if the signature alone is self-explanatory.
 
 ## Comments
 
-- Default to **no comments**. Add one only when the *why* is not obvious from
+- Default to **no comments**. Add one only when the _why_ is not obvious from
   the code: a hidden constraint, a workaround, an upstream-API quirk.
-- Never describe *what* the code does — well-named identifiers handle that.
+- Never describe _what_ the code does — well-named identifiers handle that.
 - **No section dividers** like `// --- Helpers ---`. If a file has so many
   sections that you feel the need for visual separators, split it into
   multiple files instead.
@@ -145,17 +146,17 @@ All commits follow [Conventional Commits](https://www.conventionalcommits.org/),
 which Release Autopilot parses to bump `package.json` `version` and generate
 `CHANGELOG.md`:
 
-| Type | Meaning | Bump |
-|---|---|---|
-| `feat` | New feature | minor |
-| `fix` | Bug fix | patch |
-| `perf` | Performance improvement | patch |
-| `deps` | Dependency bump | patch |
-| `docs` | Documentation only | none |
-| `refactor` | Refactor without behavior change | none |
-| `test` | Test-only change | none |
-| `ci` | CI / tooling change | none |
-| `chore` | Anything else (rarely) | none |
+| Type       | Meaning                          | Bump  |
+| ---------- | -------------------------------- | ----- |
+| `feat`     | New feature                      | minor |
+| `fix`      | Bug fix                          | patch |
+| `perf`     | Performance improvement          | patch |
+| `deps`     | Dependency bump                  | patch |
+| `docs`     | Documentation only               | none  |
+| `refactor` | Refactor without behavior change | none  |
+| `test`     | Test-only change                 | none  |
+| `ci`       | CI / tooling change              | none  |
+| `chore`    | Anything else (rarely)           | none  |
 
 - Subject line: imperative mood, lowercase, no trailing period.
 - Use scopes when useful: `feat(client): retry on 429 with backoff`.
@@ -190,8 +191,10 @@ which Release Autopilot parses to bump `package.json` `version` and generate
 
 ## Linting and verification
 
-- ESLint flat-config in `eslint.config.mjs`: typescript-eslint recommended
-  + `@stylistic` + `perfectionist` (import ordering). `npm run lint`
-  applies fixes automatically.
+- `oxlint.config.ts` extends the `base` preset of `@roquerodrigo/lint-config`:
+  the type-aware typescript-eslint strict and stylistic rules (checked on
+  TypeScript 7.1 through `tsrs`), perfectionist and the shared conventions.
+  Prettier formats with the shared configuration (single quotes, 100
+  columns). `npm run format` applies both.
 - `tsc --noEmit` (via `npm test`'s `tsc` step) catches type errors.
 - After every change run `npm run lint && npm test`. Both gates mirror CI.
