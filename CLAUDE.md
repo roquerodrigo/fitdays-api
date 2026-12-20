@@ -30,13 +30,14 @@ published.
 
 ## Commands
 
-| command | what it does |
-| --- | --- |
-| `npm run build` | `tsc` → `dist/` (dev build, includes scripts/tests) |
-| `npm run build:publish` | clean `tsc -p tsconfig.build.json` build — what actually ships (excludes scripts/tests) |
-| `npm run lint` | ESLint with `--fix` (typescript-eslint + `@stylistic` + `perfectionist`) |
-| `npm test` | `tsc` then `node --test --experimental-test-coverage` on `dist/tests/*.test.js`; **fails below 90% line/function or 80% branch coverage** on `client/`, `utils/`, `errors/`, `constants/` |
-| `npm run test:sync` | real login + full listing against the live FitDays server; needs `FITDAYS_EMAIL` / `FITDAYS_PASSWORD` in a local `.env` (gitignored); writes `sync-response.json`. Signs the owner's phone app out |
+| command                 | what it does                                                                                                                                                                                       |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run build`         | `tsc` → `dist/` (dev build, includes scripts/tests)                                                                                                                                                |
+| `npm run build:publish` | clean `tsc -p tsconfig.build.json` build — what actually ships (excludes scripts/tests)                                                                                                            |
+| `npm run lint`          | `tsc --noEmit`, oxlint (`@roquerodrigo/lint-config` `base`) and `prettier --check`; fixes nothing                                                                                                  |
+| `npm run format`        | Prettier and the oxlint fixes                                                                                                                                                                      |
+| `npm test`              | `tsc` then `node --test --experimental-test-coverage` on `dist/tests/*.test.js`; **fails below 90% line/function or 80% branch coverage** on `client/`, `utils/`, `errors/`, `constants/`          |
+| `npm run test:sync`     | real login + full listing against the live FitDays server; needs `FITDAYS_EMAIL` / `FITDAYS_PASSWORD` in a local `.env` (gitignored); writes `sync-response.json`. Signs the owner's phone app out |
 
 Run `npm run lint && npm test` before committing — both mirror the checks
 the release and publish jobs rely on.
@@ -65,8 +66,8 @@ the release and publish jobs rely on.
 - **`ci.yml` gates lint, build and tests** on push to `main` and on every
   PR, by calling the shared reusables (`node-lint`, `node-build`,
   `node-test`) from `roquerodrigo/workflows`.
-  The lint job runs `eslint` directly, *not* `npm run lint` — that script
-  carries `--fix` and would pass on anything auto-fixable. Every job
+  The lint job runs `npm run lint` (`script: lint`), which only checks, so
+  anything auto-fixable still fails it. Every job
   installs with `npm ci`, so a lockfile out of sync with `package.json`
   fails the build.
 - Versioning and `CHANGELOG.md` are fully owned by Release Autopilot
@@ -76,5 +77,5 @@ the release and publish jobs rely on.
   (version bump + tag + GitHub release), then a `publish` job fires only when
   `released == 'true'` and pushes to npm via trusted publishing (OIDC,
   `id-token: write` — no stored registry token). The `workflow_run.event ==
-  'push'` guard is what stops a green-CI PR from cutting a release.
+'push'` guard is what stops a green-CI PR from cutting a release.
   `prepack`/`prepublishOnly` build and verify the package before it ships.
