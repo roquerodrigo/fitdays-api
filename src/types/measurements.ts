@@ -1,7 +1,7 @@
 import type { PageOptions } from './api.js'
 
 /** Body composition of one weigh-in. Keys ending in `Mass` are kilograms; the rest of the ratios are percentages. */
-export type BodyComposition = {
+export interface BodyComposition {
   bmi: number
   bmr: number
   bodyFat: number
@@ -49,7 +49,7 @@ export type WeightRecord = MeasureRecord & {
   weight: number
   weightLb: number
 }
-type MeasureRecord = {
+interface MeasureRecord {
   accountId: string
   accountUserId: string
   appDataId: string

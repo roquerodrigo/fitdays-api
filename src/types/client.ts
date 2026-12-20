@@ -1,4 +1,4 @@
-export type ClientOptions = {
+export interface ClientOptions {
   baseUrl?: string
   clientId?: string
   country?: string
@@ -14,13 +14,13 @@ export type ClientOptions = {
 
 export type Region = 'cn' | 'eu' | 'us'
 
-export type RegionLocale = {
+export interface RegionLocale {
   country: string
   language: string
 }
 
 /** Tokens of a login. Both tokens rotate on every refresh. */
-export type Session = {
+export interface Session {
   accessToken: string
   /** Unix seconds. */
   accessTokenExpiresAt: number

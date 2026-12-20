@@ -1,5 +1,5 @@
 /** A scale or other device bound to the account. */
-export type Device = {
+export interface Device {
   bindAt: number
   bleName: string
   firmwareVersion: string
