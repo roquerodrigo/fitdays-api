@@ -4,7 +4,7 @@ export class FitDaysApiError extends Error {
     public response: unknown,
     message?: string,
   ) {
-    super(message ?? `FitDays API error ${code}`)
-    this.name = 'FitDaysApiError'
+    super(message ?? `FitDays API error ${code}`);
+    this.name = 'FitDaysApiError';
   }
 }

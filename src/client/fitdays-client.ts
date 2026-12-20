@@ -1,9 +1,9 @@
-import type { AccountInfo, AccountUser } from '../types/account.js'
-import type { ApiResponse, Page, PageOptions } from '../types/api.js'
-import type { TokenData } from '../types/auth.js'
-import type { ClientOptions, Session } from '../types/client.js'
-import type { Device } from '../types/device.js'
-import type { HeightRecord, WeightListOptions, WeightRecord } from '../types/measurements.js'
+import type { AccountInfo, AccountUser } from '../types/account.js';
+import type { ApiResponse, Page, PageOptions } from '../types/api.js';
+import type { TokenData } from '../types/auth.js';
+import type { ClientOptions, Session } from '../types/client.js';
+import type { Device } from '../types/device.js';
+import type { HeightRecord, WeightListOptions, WeightRecord } from '../types/measurements.js';
 
 import {
   ACCESS_TOKEN_INVALID_CODE,
@@ -16,16 +16,16 @@ import {
   REGION_HOSTS,
   REGION_LOCALES,
   USER_AGENT,
-} from '../constants/api.js'
-import { FitDaysApiError } from '../errors/api-error.js'
-import { hashLegacyPassword, hashPassword, newClientId } from '../utils/crypto.js'
-import { hasLoginData, hasTokens } from '../utils/session-data.js'
+} from '../constants/api.js';
+import { FitDaysApiError } from '../errors/api-error.js';
+import { hashLegacyPassword, hashPassword, newClientId } from '../utils/crypto.js';
+import { hasLoginData, hasTokens } from '../utils/session-data.js';
 
-const LOGIN_PATH = 'api/app/account/login'
-const REFRESH_PATH = 'api/token/refreshAccessToken'
-const WEIGHT_LIST_PATH = 'api/app/module/weight/measureRecord/getList'
-const HEIGHT_LIST_PATH = 'api/app/module/height/measureRecord/getList'
-const BODY_COMPOSITION_FIELDS = ['recordId', 'bodyCompositionInfo', 'hrInfo']
+const LOGIN_PATH = 'api/app/account/login';
+const REFRESH_PATH = 'api/token/refreshAccessToken';
+const WEIGHT_LIST_PATH = 'api/app/module/weight/measureRecord/getList';
+const HEIGHT_LIST_PATH = 'api/app/module/height/measureRecord/getList';
+const BODY_COMPOSITION_FIELDS = ['recordId', 'bodyCompositionInfo', 'hrInfo'];
 
 /**
  * Client for the FitDays 2.0 API.
@@ -34,57 +34,57 @@ const BODY_COMPOSITION_FIELDS = ['recordId', 'bodyCompositionInfo', 'hrInfo']
  * phone app out, and logging in to the app again invalidates these tokens.
  */
 export class FitDaysClient {
-  baseUrl: string
-  readonly clientId: string
-  readonly country: string
-  readonly deviceModel: string
-  readonly language: string
-  session: null | Session = null
-  readonly timezone: string
+  baseUrl: string;
+  readonly clientId: string;
+  readonly country: string;
+  readonly deviceModel: string;
+  readonly language: string;
+  session: null | Session = null;
+  readonly timezone: string;
 
-  private readonly fetchImpl: typeof fetch
-  private readonly onSessionChange?: (session: Session) => void
-  private refreshPromise: null | Promise<Session> = null
+  private readonly fetchImpl: typeof fetch;
+  private readonly onSessionChange?: (session: Session) => void;
+  private refreshPromise: null | Promise<Session> = null;
 
   constructor(opts: ClientOptions = {}) {
-    const region = opts.region ?? 'us'
-    const locale = REGION_LOCALES[region]
-    this.baseUrl = (opts.baseUrl ?? REGION_HOSTS[region]).replace(/\/$/, '')
-    this.country = opts.country ?? locale.country
-    this.language = opts.language ?? locale.language
-    this.timezone = opts.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
-    this.deviceModel = opts.deviceModel ?? DEFAULT_DEVICE_MODEL
-    this.clientId = opts.clientId ?? newClientId()
-    this.fetchImpl = opts.fetchImpl ?? fetch
-    this.onSessionChange = opts.onSessionChange
+    const region = opts.region ?? 'us';
+    const locale = REGION_LOCALES[region];
+    this.baseUrl = (opts.baseUrl ?? REGION_HOSTS[region]).replace(/\/$/, '');
+    this.country = opts.country ?? locale.country;
+    this.language = opts.language ?? locale.language;
+    this.timezone = opts.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    this.deviceModel = opts.deviceModel ?? DEFAULT_DEVICE_MODEL;
+    this.clientId = opts.clientId ?? newClientId();
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.onSessionChange = opts.onSessionChange;
   }
 
   getAccountInfo = async (): Promise<AccountInfo> =>
-    (await this.request<AccountInfo>('api/app/account/getInfo')).data
+    (await this.request<AccountInfo>('api/app/account/getInfo')).data;
 
   listAccountUsers = async (): Promise<AccountUser[]> =>
-    this.fetchAllPages<AccountUser>('api/app/account/user/getList', {})
+    this.fetchAllPages<AccountUser>('api/app/account/user/getList', {});
 
   /** Every height measurement of the account, newest first. */
   listAllHeightRecords = async (): Promise<HeightRecord[]> =>
-    this.fetchAllPages<HeightRecord>(HEIGHT_LIST_PATH, { orderBy: { dataAt: 'desc' } })
+    this.fetchAllPages<HeightRecord>(HEIGHT_LIST_PATH, { orderBy: { dataAt: 'desc' } });
 
   /** Every weigh-in of the account (all profiles), newest first. */
   listAllWeightRecords = async (
     opts: Pick<WeightListOptions, 'includeBodyComposition'> = {},
   ): Promise<WeightRecord[]> =>
-    this.fetchAllPages<WeightRecord>(WEIGHT_LIST_PATH, weightListQuery(opts))
+    this.fetchAllPages<WeightRecord>(WEIGHT_LIST_PATH, weightListQuery(opts));
 
   listDevices = async (): Promise<Device[]> =>
-    this.fetchAllPages<Device>('api/app/device/getList', {})
+    this.fetchAllPages<Device>('api/app/device/getList', {});
 
   /** One page of height measurements, newest first. */
   listHeightRecords = async (opts: PageOptions = {}): Promise<Page<HeightRecord>> =>
-    this.fetchPage<HeightRecord>(HEIGHT_LIST_PATH, { orderBy: { dataAt: 'desc' } }, opts)
+    this.fetchPage<HeightRecord>(HEIGHT_LIST_PATH, { orderBy: { dataAt: 'desc' } }, opts);
 
   /** One page of weigh-ins (all profiles), newest first. */
   listWeightRecords = async (opts: WeightListOptions = {}): Promise<Page<WeightRecord>> =>
-    this.fetchPage<WeightRecord>(WEIGHT_LIST_PATH, weightListQuery(opts), opts)
+    this.fetchPage<WeightRecord>(WEIGHT_LIST_PATH, weightListQuery(opts), opts);
 
   /** Log in by email or phone number; the plaintext password is hashed here. */
   login = async (identifier: string, password: string): Promise<Session> => {
@@ -95,13 +95,17 @@ export class FitDaysClient {
         passwordHashV1: hashLegacyPassword(password),
       },
       type: 1,
-    })
+    });
     if (!hasLoginData(data)) {
-      throw new FitDaysApiError(0, data, 'Failed to log in: response is missing the tokens or the account id')
+      throw new FitDaysApiError(
+        0,
+        data,
+        'Failed to log in: response is missing the tokens or the account id',
+      );
     }
 
-    return this.storeSession(data, data.accountInfo.accountId)
-  }
+    return this.storeSession(data, data.accountInfo.accountId);
+  };
 
   /**
    * Trade the refresh token for a new token pair. Called on its own when the
@@ -110,36 +114,45 @@ export class FitDaysClient {
    */
   refreshSession = async (): Promise<Session> => {
     this.refreshPromise ??= this.rotateTokens().finally(() => {
-      this.refreshPromise = null
-    })
+      this.refreshPromise = null;
+    });
 
-    return this.refreshPromise
-  }
+    return this.refreshPromise;
+  };
 
   /**
    * Authenticated POST to any 2.0 endpoint. An expired access token is
    * refreshed once and the request replayed.
    */
   request = async <T = unknown>(path: string, body: unknown = {}): Promise<ApiResponse<T>> => {
-    const { accessToken } = this.requireSession()
+    const { accessToken } = this.requireSession();
     try {
-      return await this.send<T>(path, body)
+      return await this.send<T>(path, body);
     } catch (error) {
-      if (!(error instanceof FitDaysApiError) || error.code !== ACCESS_TOKEN_INVALID_CODE) {throw error}
+      if (!(error instanceof FitDaysApiError) || error.code !== ACCESS_TOKEN_INVALID_CODE) {
+        throw error;
+      }
     }
-    if (this.session?.accessToken === accessToken) {await this.refreshSession()}
+    if (this.session?.accessToken === accessToken) {
+      await this.refreshSession();
+    }
 
-    return this.send<T>(path, body)
-  }
+    return this.send<T>(path, body);
+  };
 
-  private readonly fetchAllPages = async <T>(path: string, query: Record<string, unknown>): Promise<T[]> => {
-    const records: T[] = []
+  private readonly fetchAllPages = async <T>(
+    path: string,
+    query: Record<string, unknown>,
+  ): Promise<T[]> => {
+    const records: T[] = [];
     for (let page = 1; ; page++) {
-      const result = await this.fetchPage<T>(path, query, { page, pageSize: PAGE_SIZE })
-      records.push(...result.list)
-      if (result.list.length === 0 || page >= result.page.pages) {return records}
+      const result = await this.fetchPage<T>(path, query, { page, pageSize: PAGE_SIZE });
+      records.push(...result.list);
+      if (result.list.length === 0 || page >= result.page.pages) {
+        return records;
+      }
     }
-  }
+  };
 
   private readonly fetchPage = async <T>(
     path: string,
@@ -150,10 +163,10 @@ export class FitDaysClient {
       where: {},
       ...query,
       page: { current: page, size: pageSize },
-    })
+    });
 
-    return data
-  }
+    return data;
+  };
 
   private readonly headers = (): Record<string, string> => ({
     'content-type': 'application/json',
@@ -168,47 +181,56 @@ export class FitDaysClient {
     'x-wl-language': this.language,
     'x-wl-timezone': this.timezone,
     ...(this.session ? { 'x-access-token': this.session.accessToken } : {}),
-  })
+  });
 
   private readonly requireSession = (): Session => {
-    if (!this.session) {throw new Error('Not logged in: call login() first or assign client.session')}
-
-    return this.session
-  }
-
-  private readonly rotateTokens = async (): Promise<Session> => {
-    const session = this.requireSession()
-    const { data } = await this.send<unknown>(REFRESH_PATH, { refreshToken: session.refreshToken })
-    if (!hasTokens(data)) {
-      throw new FitDaysApiError(0, data, 'Failed to refresh the session: response is missing the tokens')
+    if (!this.session) {
+      throw new Error('Not logged in: call login() first or assign client.session');
     }
 
-    return this.storeSession(data, session.accountId)
-  }
+    return this.session;
+  };
+
+  private readonly rotateTokens = async (): Promise<Session> => {
+    const session = this.requireSession();
+    const { data } = await this.send<unknown>(REFRESH_PATH, { refreshToken: session.refreshToken });
+    if (!hasTokens(data)) {
+      throw new FitDaysApiError(
+        0,
+        data,
+        'Failed to refresh the session: response is missing the tokens',
+      );
+    }
+
+    return this.storeSession(data, session.accountId);
+  };
 
   private readonly send = async <T>(path: string, body: unknown): Promise<ApiResponse<T>> => {
-    const separator = path.startsWith('/') ? '' : '/'
+    const separator = path.startsWith('/') ? '' : '/';
     const res = await this.fetchImpl(`${this.baseUrl}${separator}${path}`, {
       body: JSON.stringify(body),
       headers: this.headers(),
       method: 'POST',
-    })
+    });
 
-    const text = await res.text()
-    let parsed: ApiResponse<T>
+    const text = await res.text();
+    let parsed: ApiResponse<T>;
     try {
-      parsed = JSON.parse(text) as ApiResponse<T>
+      parsed = JSON.parse(text) as ApiResponse<T>;
     } catch {
-      throw new FitDaysApiError(res.status, text, `Non-JSON response: ${text.slice(0, 200)}`)
+      throw new FitDaysApiError(res.status, text, `Non-JSON response: ${text.slice(0, 200)}`);
     }
 
     if (parsed.code !== 0) {
-      const message = parsed.msg === undefined || parsed.msg === '' ? `FitDays API error ${parsed.code}` : parsed.msg
-      throw new FitDaysApiError(parsed.code, parsed, message)
+      const message =
+        parsed.msg === undefined || parsed.msg === ''
+          ? `FitDays API error ${parsed.code}`
+          : parsed.msg;
+      throw new FitDaysApiError(parsed.code, parsed, message);
     }
 
-    return parsed
-  }
+    return parsed;
+  };
 
   private readonly storeSession = (data: TokenData, accountId: string): Session => {
     this.session = {
@@ -217,14 +239,16 @@ export class FitDaysClient {
       accountId,
       refreshToken: data.refreshInfo.refreshToken,
       refreshTokenExpiresAt: data.refreshInfo.expireAt,
-    }
-    this.onSessionChange?.(this.session)
+    };
+    this.onSessionChange?.(this.session);
 
-    return this.session
-  }
+    return this.session;
+  };
 }
 
-const weightListQuery = ({ includeBodyComposition }: WeightListOptions): Record<string, unknown> => ({
+const weightListQuery = ({
+  includeBodyComposition,
+}: WeightListOptions): Record<string, unknown> => ({
   orderBy: { dataAt: 'desc' },
   ...(includeBodyComposition ? { fields: BODY_COMPOSITION_FIELDS } : {}),
-})
+});
