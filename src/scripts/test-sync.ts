@@ -32,7 +32,7 @@ const main = async (): Promise<void> => {
   console.log('  devices', devices.length)
   console.log('  heights', heights.length)
   console.log('  weights', weights.length)
-  const latest = weights[0]
+  const latest = weights.at(0)
   if (latest) {
     console.log('  latest ', new Date(latest.dataAt * 1000).toISOString(), `${latest.weight} kg`)
   }

@@ -1,6 +1,6 @@
 import type { AccountInfo, AccountUser } from '../types/account.js'
 import type { ApiResponse, Page, PageOptions } from '../types/api.js'
-import type { LoginData, TokenData } from '../types/auth.js'
+import type { TokenData } from '../types/auth.js'
 import type { ClientOptions, Session } from '../types/client.js'
 import type { Device } from '../types/device.js'
 import type { HeightRecord, WeightListOptions, WeightRecord } from '../types/measurements.js'
@@ -19,6 +19,7 @@ import {
 } from '../constants/api.js'
 import { FitDaysApiError } from '../errors/api-error.js'
 import { hashLegacyPassword, hashPassword, newClientId } from '../utils/crypto.js'
+import { hasLoginData, hasTokens } from '../utils/session-data.js'
 
 const LOGIN_PATH = 'api/app/account/login'
 const REFRESH_PATH = 'api/token/refreshAccessToken'
@@ -33,13 +34,13 @@ const BODY_COMPOSITION_FIELDS = ['recordId', 'bodyCompositionInfo', 'hrInfo']
  * phone app out, and logging in to the app again invalidates these tokens.
  */
 export class FitDaysClient {
-  public baseUrl: string
-  public readonly clientId: string
-  public readonly country: string
-  public readonly deviceModel: string
-  public readonly language: string
-  public session: null | Session = null
-  public readonly timezone: string
+  baseUrl: string
+  readonly clientId: string
+  readonly country: string
+  readonly deviceModel: string
+  readonly language: string
+  session: null | Session = null
+  readonly timezone: string
 
   private readonly fetchImpl: typeof fetch
   private readonly onSessionChange?: (session: Session) => void
@@ -58,36 +59,36 @@ export class FitDaysClient {
     this.onSessionChange = opts.onSessionChange
   }
 
-  public getAccountInfo = async (): Promise<AccountInfo> =>
+  getAccountInfo = async (): Promise<AccountInfo> =>
     (await this.request<AccountInfo>('api/app/account/getInfo')).data
 
-  public listAccountUsers = async (): Promise<AccountUser[]> =>
+  listAccountUsers = async (): Promise<AccountUser[]> =>
     this.fetchAllPages<AccountUser>('api/app/account/user/getList', {})
 
   /** Every height measurement of the account, newest first. */
-  public listAllHeightRecords = async (): Promise<HeightRecord[]> =>
+  listAllHeightRecords = async (): Promise<HeightRecord[]> =>
     this.fetchAllPages<HeightRecord>(HEIGHT_LIST_PATH, { orderBy: { dataAt: 'desc' } })
 
   /** Every weigh-in of the account (all profiles), newest first. */
-  public listAllWeightRecords = async (
+  listAllWeightRecords = async (
     opts: Pick<WeightListOptions, 'includeBodyComposition'> = {},
   ): Promise<WeightRecord[]> =>
     this.fetchAllPages<WeightRecord>(WEIGHT_LIST_PATH, weightListQuery(opts))
 
-  public listDevices = async (): Promise<Device[]> =>
+  listDevices = async (): Promise<Device[]> =>
     this.fetchAllPages<Device>('api/app/device/getList', {})
 
   /** One page of height measurements, newest first. */
-  public listHeightRecords = async (opts: PageOptions = {}): Promise<Page<HeightRecord>> =>
+  listHeightRecords = async (opts: PageOptions = {}): Promise<Page<HeightRecord>> =>
     this.fetchPage<HeightRecord>(HEIGHT_LIST_PATH, { orderBy: { dataAt: 'desc' } }, opts)
 
   /** One page of weigh-ins (all profiles), newest first. */
-  public listWeightRecords = async (opts: WeightListOptions = {}): Promise<Page<WeightRecord>> =>
+  listWeightRecords = async (opts: WeightListOptions = {}): Promise<Page<WeightRecord>> =>
     this.fetchPage<WeightRecord>(WEIGHT_LIST_PATH, weightListQuery(opts), opts)
 
   /** Log in by email or phone number; the plaintext password is hashed here. */
-  public login = async (identifier: string, password: string): Promise<Session> => {
-    const { data } = await this.send<LoginData>(LOGIN_PATH, {
+  login = async (identifier: string, password: string): Promise<Session> => {
+    const { data } = await this.send<unknown>(LOGIN_PATH, {
       credentials: {
         identifier,
         passwordHash: hashPassword(password),
@@ -95,9 +96,10 @@ export class FitDaysClient {
       },
       type: 1,
     })
-    if (!data?.accessInfo?.accessToken || !data.refreshInfo?.refreshToken || !data.accountInfo?.accountId) {
+    if (!hasLoginData(data)) {
       throw new FitDaysApiError(0, data, 'Failed to log in: response is missing the tokens or the account id')
     }
+
     return this.storeSession(data, data.accountInfo.accountId)
   }
 
@@ -106,10 +108,11 @@ export class FitDaysClient {
    * access token expires; concurrent calls share one refresh, because the
    * server rejects a refresh token once it has been used.
    */
-  public refreshSession = async (): Promise<Session> => {
+  refreshSession = async (): Promise<Session> => {
     this.refreshPromise ??= this.rotateTokens().finally(() => {
       this.refreshPromise = null
     })
+
     return this.refreshPromise
   }
 
@@ -117,27 +120,28 @@ export class FitDaysClient {
    * Authenticated POST to any 2.0 endpoint. An expired access token is
    * refreshed once and the request replayed.
    */
-  public request = async <T = unknown>(path: string, body: unknown = {}): Promise<ApiResponse<T>> => {
+  request = async <T = unknown>(path: string, body: unknown = {}): Promise<ApiResponse<T>> => {
     const { accessToken } = this.requireSession()
     try {
       return await this.send<T>(path, body)
     } catch (error) {
-      if (!(error instanceof FitDaysApiError) || error.code !== ACCESS_TOKEN_INVALID_CODE) throw error
+      if (!(error instanceof FitDaysApiError) || error.code !== ACCESS_TOKEN_INVALID_CODE) {throw error}
     }
-    if (this.session?.accessToken === accessToken) await this.refreshSession()
+    if (this.session?.accessToken === accessToken) {await this.refreshSession()}
+
     return this.send<T>(path, body)
   }
 
-  private fetchAllPages = async <T>(path: string, query: Record<string, unknown>): Promise<T[]> => {
+  private readonly fetchAllPages = async <T>(path: string, query: Record<string, unknown>): Promise<T[]> => {
     const records: T[] = []
     for (let page = 1; ; page++) {
       const result = await this.fetchPage<T>(path, query, { page, pageSize: PAGE_SIZE })
       records.push(...result.list)
-      if (result.list.length === 0 || page >= result.page.pages) return records
+      if (result.list.length === 0 || page >= result.page.pages) {return records}
     }
   }
 
-  private fetchPage = async <T>(
+  private readonly fetchPage = async <T>(
     path: string,
     query: Record<string, unknown>,
     { page = 1, pageSize = PAGE_SIZE }: PageOptions,
@@ -147,10 +151,11 @@ export class FitDaysClient {
       ...query,
       page: { current: page, size: pageSize },
     })
+
     return data
   }
 
-  private headers = (): Record<string, string> => ({
+  private readonly headers = (): Record<string, string> => ({
     'content-type': 'application/json',
     'user-agent': USER_AGENT,
     'x-wl-app': APP,
@@ -165,21 +170,23 @@ export class FitDaysClient {
     ...(this.session ? { 'x-access-token': this.session.accessToken } : {}),
   })
 
-  private requireSession = (): Session => {
-    if (!this.session) throw new Error('Not logged in: call login() first or assign client.session')
+  private readonly requireSession = (): Session => {
+    if (!this.session) {throw new Error('Not logged in: call login() first or assign client.session')}
+
     return this.session
   }
 
-  private rotateTokens = async (): Promise<Session> => {
+  private readonly rotateTokens = async (): Promise<Session> => {
     const session = this.requireSession()
-    const { data } = await this.send<TokenData>(REFRESH_PATH, { refreshToken: session.refreshToken })
-    if (!data?.accessInfo?.accessToken || !data.refreshInfo?.refreshToken) {
+    const { data } = await this.send<unknown>(REFRESH_PATH, { refreshToken: session.refreshToken })
+    if (!hasTokens(data)) {
       throw new FitDaysApiError(0, data, 'Failed to refresh the session: response is missing the tokens')
     }
+
     return this.storeSession(data, session.accountId)
   }
 
-  private send = async <T>(path: string, body: unknown): Promise<ApiResponse<T>> => {
+  private readonly send = async <T>(path: string, body: unknown): Promise<ApiResponse<T>> => {
     const separator = path.startsWith('/') ? '' : '/'
     const res = await this.fetchImpl(`${this.baseUrl}${separator}${path}`, {
       body: JSON.stringify(body),
@@ -196,12 +203,14 @@ export class FitDaysClient {
     }
 
     if (parsed.code !== 0) {
-      throw new FitDaysApiError(parsed.code, parsed, parsed.msg || `FitDays API error ${parsed.code}`)
+      const message = parsed.msg === undefined || parsed.msg === '' ? `FitDays API error ${parsed.code}` : parsed.msg
+      throw new FitDaysApiError(parsed.code, parsed, message)
     }
+
     return parsed
   }
 
-  private storeSession = (data: TokenData, accountId: string): Session => {
+  private readonly storeSession = (data: TokenData, accountId: string): Session => {
     this.session = {
       accessToken: data.accessInfo.accessToken,
       accessTokenExpiresAt: data.accessInfo.expireAt,
@@ -210,6 +219,7 @@ export class FitDaysClient {
       refreshTokenExpiresAt: data.refreshInfo.expireAt,
     }
     this.onSessionChange?.(this.session)
+
     return this.session
   }
 }

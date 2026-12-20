@@ -1,33 +1,49 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
+import type { Page } from '../types/api.js'
+import type { TokenData } from '../types/auth.js'
 import type { Session } from '../types/client.js'
 
 import { FitDaysClient } from '../client/fitdays-client.js'
 import { FitDaysApiError } from '../errors/api-error.js'
 import { hashLegacyPassword, hashPassword } from '../utils/crypto.js'
 
-type CapturedRequest = { body: Record<string, unknown>, headers: Record<string, string>, path: string }
-type MockResponse = { body?: unknown, status?: number, text?: string }
+interface CapturedRequest { body: Record<string, unknown>, headers: Record<string, string>, path: string }
+interface LoggedInClient { client: FitDaysClient, requests: CapturedRequest[] }
+interface MockResponse { body?: unknown, status?: number, text?: string }
+interface MockServer { fetchImpl: typeof fetch, requests: CapturedRequest[] }
 
-const mockServer = (handler: (request: CapturedRequest) => MockResponse) => {
+const urlOf = (input: Request | string | URL): string => {
+  if (typeof input === 'string') {
+    return input
+  }
+
+  return input instanceof URL ? input.href : input.url
+}
+
+const headersOf = (init?: RequestInit): Record<string, string> => (init?.headers ?? {}) as Record<string, string>
+
+const mockServer = (handler: (request: CapturedRequest) => MockResponse): MockServer => {
   const requests: CapturedRequest[] = []
-  const fetchImpl = (async (input: Request | string | URL, init?: RequestInit) => {
+  const fetchImpl = ((input: Request | string | URL, init?: RequestInit) => {
     const request: CapturedRequest = {
       body: JSON.parse(init?.body as string) as Record<string, unknown>,
-      headers: init?.headers as Record<string, string>,
-      path: new URL(input.toString()).pathname,
+      headers: headersOf(init),
+      path: new URL(urlOf(input)).pathname,
     }
     requests.push(request)
     const out = handler(request)
-    return new Response(out.text ?? JSON.stringify(out.body ?? {}), { status: out.status ?? 200 })
+
+    return Promise.resolve(new Response(out.text ?? JSON.stringify(out.body ?? {}), { status: out.status ?? 200 }))
   }) as typeof fetch
+
   return { fetchImpl, requests }
 }
 
 const ok = (data: unknown): MockResponse => ({ body: { code: 0, data, msg: '' } })
 
-const tokenData = (suffix: string) => ({
+const tokenData = (suffix: string): TokenData => ({
   accessInfo: { accessToken: `access-${suffix}`, dataSecretKey: 'secret', expire: 43200, expireAt: 1800043200 },
   refreshInfo: { expire: 31536000, expireAt: 1831536000, refreshToken: `refresh-${suffix}` },
 })
@@ -40,7 +56,7 @@ const session: Session = {
   refreshTokenExpiresAt: 1831536000,
 }
 
-const weightRecord = (recordId: string, dataAt: number) => ({
+const weightRecord = (recordId: string, dataAt: number): Record<string, number | string> => ({
   accountId: '1000001',
   accountUserId: '2000001',
   appDataId: `app-${recordId}`,
@@ -55,15 +71,16 @@ const weightRecord = (recordId: string, dataAt: number) => ({
   weightLb: 155.4,
 })
 
-const page = (list: unknown[], current: number, pages: number) => ({
+const page = (list: unknown[], current: number, pages: number): Page<unknown> => ({
   list,
   page: { current, pages, size: list.length, total: list.length * pages },
 })
 
-const loggedInClient = (handler: (request: CapturedRequest) => MockResponse) => {
+const loggedInClient = (handler: (request: CapturedRequest) => MockResponse): LoggedInClient => {
   const server = mockServer(handler)
   const client = new FitDaysClient({ fetchImpl: server.fetchImpl, timezone: 'UTC' })
   client.session = { ...session }
+
   return { client, requests: server.requests }
 }
 
@@ -140,6 +157,7 @@ describe('FitDaysClient — login', () => {
       assert.ok(err instanceof FitDaysApiError)
       assert.equal(err.code, 20001)
       assert.equal(err.message, '账号不存在')
+
       return true
     })
     assert.equal(client.session, null)
@@ -163,6 +181,7 @@ describe('FitDaysClient — login', () => {
     await assert.rejects(() => client.login('a@b.com', 'pw'), (err: unknown) => {
       assert.ok(err instanceof FitDaysApiError)
       assert.equal(err.code, 502)
+
       return true
     })
   })
@@ -196,12 +215,16 @@ describe('FitDaysClient — session refresh', () => {
     await assert.rejects(() => client.refreshSession(), /Failed to refresh the session/)
   })
 
+})
+
+describe('FitDaysClient — expired access tokens', () => {
   it('refreshes an expired access token once and replays the request', async () => {
     const { client, requests } = loggedInClient((request) => {
-      if (request.path === '/api/token/refreshAccessToken') return ok(tokenData('2'))
+      if (request.path === '/api/token/refreshAccessToken') {return ok(tokenData('2'))}
       if (request.headers['x-access-token'] === 'access-1') {
         return { body: { code: 10604, data: {}, msg: 'AccessToken 无效或过期' }, status: 401 }
       }
+
       return ok({ accountId: '1000001' })
     })
 
@@ -218,10 +241,11 @@ describe('FitDaysClient — session refresh', () => {
 
   it('shares one refresh between concurrent requests with an expired token', async () => {
     const { client, requests } = loggedInClient((request) => {
-      if (request.path === '/api/token/refreshAccessToken') return ok(tokenData('2'))
+      if (request.path === '/api/token/refreshAccessToken') {return ok(tokenData('2'))}
       if (request.headers['x-access-token'] === 'access-1') {
         return { body: { code: 10604, data: {}, msg: 'AccessToken 无效或过期' }, status: 401 }
       }
+
       return ok({ accountId: '1000001' })
     })
 
@@ -232,20 +256,22 @@ describe('FitDaysClient — session refresh', () => {
   })
 
   it('replays without refreshing when another request already rotated the tokens', async () => {
-    let releaseStaleResponse = (): void => {}
+    let releaseStaleResponse: () => void = () => undefined
     const staleResponse = new Promise<void>((resolve) => {
       releaseStaleResponse = resolve
     })
     const requests: string[] = []
     const fetchImpl = (async (input: Request | string | URL, init?: RequestInit) => {
-      const path = new URL(input.toString()).pathname
-      const token = (init?.headers as Record<string, string>)['x-access-token']
+      const path = new URL(urlOf(input)).pathname
+      const token = headersOf(init)['x-access-token']
       requests.push(path)
-      if (path === '/api/token/refreshAccessToken') return Response.json({ code: 0, data: tokenData('2') })
+      if (path === '/api/token/refreshAccessToken') {return Response.json({ code: 0, data: tokenData('2') })}
       if (token === 'access-1') {
-        if (path === '/slow') await staleResponse
+        if (path === '/slow') {await staleResponse}
+
         return Response.json({ code: 10604, data: {}, msg: 'AccessToken 无效或过期' }, { status: 401 })
       }
+
       return Response.json({ code: 0, data: { path } })
     }) as typeof fetch
     const client = new FitDaysClient({ fetchImpl, timezone: 'UTC' })
@@ -259,6 +285,9 @@ describe('FitDaysClient — session refresh', () => {
     assert.deepEqual(requests, ['/slow', '/fast', '/api/token/refreshAccessToken', '/fast', '/slow'])
   })
 
+})
+
+describe('FitDaysClient — refresh errors', () => {
   it('surfaces an expired refresh token', async () => {
     const { client } = loggedInClient((request) =>
       request.path === '/api/token/refreshAccessToken' ?
@@ -267,6 +296,7 @@ describe('FitDaysClient — session refresh', () => {
     await assert.rejects(() => client.getAccountInfo(), (err: unknown) => {
       assert.ok(err instanceof FitDaysApiError)
       assert.equal(err.code, 10605)
+
       return true
     })
   })
@@ -301,6 +331,7 @@ describe('FitDaysClient — lists', () => {
   it('walks every page of weigh-ins', async () => {
     const { client, requests } = loggedInClient((request) => {
       const current = (request.body.page as { current: number }).current
+
       return ok(page([weightRecord(String(current), 1800000000 - current)], current, 3))
     })
 

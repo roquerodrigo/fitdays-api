@@ -1,4 +1,4 @@
-export type AccessInfo = {
+export interface AccessInfo {
   accessToken: string
   dataSecretKey?: string
   expire: number
@@ -7,12 +7,12 @@ export type AccessInfo = {
 export type LoginData = TokenData & {
   accountInfo: { accountId: string, accountIdV1?: string }
 }
-export type RefreshInfo = {
+export interface RefreshInfo {
   expire: number
   expireAt: number
   refreshToken: string
 }
-export type TokenData = {
+export interface TokenData {
   accessInfo: AccessInfo
   refreshInfo: RefreshInfo
 }

@@ -1,5 +1,5 @@
 /** The account that logged in. */
-export type AccountInfo = {
+export interface AccountInfo {
   accountId: string
   activeAccountUserId: string
   adminAccountUserId: string
@@ -15,7 +15,7 @@ export type AccountInfo = {
   username: string
 }
 /** A person (profile) under the account. */
-export type AccountUser = {
+export interface AccountUser {
   accountUserId: string
   createdAt: number
   isAdmin: 0 | 1
