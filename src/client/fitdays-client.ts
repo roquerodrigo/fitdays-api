@@ -146,7 +146,10 @@ export class FitDaysClient {
   ): Promise<T[]> => {
     const records: T[] = [];
     for (let page = 1; ; page++) {
-      const result = await this.fetchPage<T>(path, query, { page, pageSize: PAGE_SIZE });
+      const result = await this.fetchPage<T>(path, query, {
+        page,
+        pageSize: PAGE_SIZE,
+      });
       records.push(...result.list);
       if (result.list.length === 0 || page >= result.page.pages) {
         return records;
@@ -162,7 +165,10 @@ export class FitDaysClient {
     const { data } = await this.request<Page<T>>(path, {
       where: {},
       ...query,
-      page: { current: page, size: pageSize },
+      page: {
+        current: page,
+        size: pageSize,
+      },
     });
 
     return data;

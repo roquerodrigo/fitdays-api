@@ -26,7 +26,17 @@ const main = async (): Promise<void> => {
 
   await writeFile(
     OUTPUT_PATH,
-    JSON.stringify({ account, devices, heights, users, weights }, null, 2),
+    JSON.stringify(
+      {
+        account,
+        devices,
+        heights,
+        users,
+        weights,
+      },
+      null,
+      2,
+    ),
     'utf8',
   );
 

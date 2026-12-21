@@ -14,9 +14,18 @@ export const REGION_HOSTS: Record<Region, string> = {
 };
 
 export const REGION_LOCALES: Record<Region, RegionLocale> = {
-  cn: { country: 'CN', language: 'zh' },
-  eu: { country: 'US', language: 'en' },
-  us: { country: 'US', language: 'en' },
+  cn: {
+    country: 'CN',
+    language: 'zh',
+  },
+  eu: {
+    country: 'US',
+    language: 'en',
+  },
+  us: {
+    country: 'US',
+    language: 'en',
+  },
 };
 
 /** Largest page the SDK asks for when it walks every page of a list. */

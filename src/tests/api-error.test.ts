@@ -21,7 +21,10 @@ describe('FitDaysApiError', () => {
   });
 
   it('exposes code and response', () => {
-    const payload = { code: 500, msg: 'oops' };
+    const payload = {
+      code: 500,
+      msg: 'oops',
+    };
     const err = new FitDaysApiError(500, payload);
     assert.equal(err.code, 500);
     assert.equal(err.response, payload);
