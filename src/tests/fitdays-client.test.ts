@@ -245,6 +245,21 @@ describe('FitDaysClient — login', () => {
     await assert.rejects(() => client.login('a@b.com', 'pw'), /Failed to log in/);
   });
 
+  it('rejects JSON that is not an API response', async () => {
+    for (const text of ['null', '[]', '{"message":"Bad gateway"}']) {
+      const server = mockServer(() => ({
+        status: 502,
+        text,
+      }));
+      const client = new FitDaysClient({ fetchImpl: server.fetchImpl });
+      await assert.rejects(() => client.login('a@b.com', 'pw'), {
+        code: 502,
+        message: `Unexpected response: ${text}`,
+        name: 'FitDaysApiError',
+      });
+    }
+  });
+
   it('rejects a non-JSON response', async () => {
     const server = mockServer(() => ({
       status: 502,
