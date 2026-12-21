@@ -55,10 +55,19 @@ const mockServer = (handler: (request: CapturedRequest) => MockResponse): MockSe
     );
   }) as typeof fetch;
 
-  return { fetchImpl, requests };
+  return {
+    fetchImpl,
+    requests,
+  };
 };
 
-const ok = (data: unknown): MockResponse => ({ body: { code: 0, data, msg: '' } });
+const ok = (data: unknown): MockResponse => ({
+  body: {
+    code: 0,
+    data,
+    msg: '',
+  },
+});
 
 const tokenData = (suffix: string): TokenData => ({
   accessInfo: {
@@ -67,7 +76,11 @@ const tokenData = (suffix: string): TokenData => ({
     expire: 43200,
     expireAt: 1800043200,
   },
-  refreshInfo: { expire: 31536000, expireAt: 1831536000, refreshToken: `refresh-${suffix}` },
+  refreshInfo: {
+    expire: 31536000,
+    expireAt: 1831536000,
+    refreshToken: `refresh-${suffix}`,
+  },
 });
 
 const session: Session = {
@@ -95,15 +108,26 @@ const weightRecord = (recordId: string, dataAt: number): Record<string, number |
 
 const page = (list: unknown[], current: number, pages: number): Page<unknown> => ({
   list,
-  page: { current, pages, size: list.length, total: list.length * pages },
+  page: {
+    current,
+    pages,
+    size: list.length,
+    total: list.length * pages,
+  },
 });
 
 const loggedInClient = (handler: (request: CapturedRequest) => MockResponse): LoggedInClient => {
   const server = mockServer(handler);
-  const client = new FitDaysClient({ fetchImpl: server.fetchImpl, timezone: 'UTC' });
+  const client = new FitDaysClient({
+    fetchImpl: server.fetchImpl,
+    timezone: 'UTC',
+  });
   client.session = { ...session };
 
-  return { client, requests: server.requests };
+  return {
+    client,
+    requests: server.requests,
+  };
 };
 
 describe('FitDaysClient — constructor', () => {
@@ -146,7 +170,13 @@ describe('FitDaysClient — login', () => {
   it('sends both password digests and stores the session', async () => {
     const changes: Session[] = [];
     const server = mockServer(() =>
-      ok({ ...tokenData('1'), accountInfo: { accountId: '1000001', accountIdV1: '1000001' } }),
+      ok({
+        ...tokenData('1'),
+        accountInfo: {
+          accountId: '1000001',
+          accountIdV1: '1000001',
+        },
+      }),
     );
     const client = new FitDaysClient({
       fetchImpl: server.fetchImpl,
@@ -176,7 +206,11 @@ describe('FitDaysClient — login', () => {
 
   it('surfaces business errors carried by non-2xx responses', async () => {
     const server = mockServer(() => ({
-      body: { code: 20001, data: {}, msg: '账号不存在' },
+      body: {
+        code: 20001,
+        data: {},
+        msg: '账号不存在',
+      },
       status: 404,
     }));
     const client = new FitDaysClient({ fetchImpl: server.fetchImpl });
@@ -194,7 +228,13 @@ describe('FitDaysClient — login', () => {
   });
 
   it('falls back to a generic message when the error has none', async () => {
-    const server = mockServer(() => ({ body: { code: 10303, data: {} }, status: 400 }));
+    const server = mockServer(() => ({
+      body: {
+        code: 10303,
+        data: {},
+      },
+      status: 400,
+    }));
     const client = new FitDaysClient({ fetchImpl: server.fetchImpl });
     await assert.rejects(() => client.login('a@b.com', 'pw'), /FitDays API error 10303/);
   });
@@ -206,7 +246,10 @@ describe('FitDaysClient — login', () => {
   });
 
   it('rejects a non-JSON response', async () => {
-    const server = mockServer(() => ({ status: 502, text: '<html>bad gateway</html>' }));
+    const server = mockServer(() => ({
+      status: 502,
+      text: '<html>bad gateway</html>',
+    }));
     const client = new FitDaysClient({ fetchImpl: server.fetchImpl });
     await assert.rejects(
       () => client.login('a@b.com', 'pw'),
@@ -259,7 +302,14 @@ describe('FitDaysClient — expired access tokens', () => {
         return ok(tokenData('2'));
       }
       if (request.headers['x-access-token'] === 'access-1') {
-        return { body: { code: 10604, data: {}, msg: 'AccessToken 无效或过期' }, status: 401 };
+        return {
+          body: {
+            code: 10604,
+            data: {},
+            msg: 'AccessToken 无效或过期',
+          },
+          status: 401,
+        };
       }
 
       return ok({ accountId: '1000001' });
@@ -281,7 +331,14 @@ describe('FitDaysClient — expired access tokens', () => {
         return ok(tokenData('2'));
       }
       if (request.headers['x-access-token'] === 'access-1') {
-        return { body: { code: 10604, data: {}, msg: 'AccessToken 无效或过期' }, status: 401 };
+        return {
+          body: {
+            code: 10604,
+            data: {},
+            msg: 'AccessToken 无效或过期',
+          },
+          status: 401,
+        };
       }
 
       return ok({ accountId: '1000001' });
@@ -307,7 +364,10 @@ describe('FitDaysClient — expired access tokens', () => {
       const token = headersOf(init)['x-access-token'];
       requests.push(path);
       if (path === '/api/token/refreshAccessToken') {
-        return Response.json({ code: 0, data: tokenData('2') });
+        return Response.json({
+          code: 0,
+          data: tokenData('2'),
+        });
       }
       if (token === 'access-1') {
         if (path === '/slow') {
@@ -315,14 +375,24 @@ describe('FitDaysClient — expired access tokens', () => {
         }
 
         return Response.json(
-          { code: 10604, data: {}, msg: 'AccessToken 无效或过期' },
+          {
+            code: 10604,
+            data: {},
+            msg: 'AccessToken 无效或过期',
+          },
           { status: 401 },
         );
       }
 
-      return Response.json({ code: 0, data: { path } });
+      return Response.json({
+        code: 0,
+        data: { path },
+      });
     }) as typeof fetch;
-    const client = new FitDaysClient({ fetchImpl, timezone: 'UTC' });
+    const client = new FitDaysClient({
+      fetchImpl,
+      timezone: 'UTC',
+    });
     client.session = { ...session };
 
     const slow = client.request('slow');
@@ -344,8 +414,22 @@ describe('FitDaysClient — refresh errors', () => {
   it('surfaces an expired refresh token', async () => {
     const { client } = loggedInClient((request) =>
       request.path === '/api/token/refreshAccessToken'
-        ? { body: { code: 10605, data: {}, msg: 'RefreshToken 无效或过期' }, status: 401 }
-        : { body: { code: 10604, data: {}, msg: 'AccessToken 无效或过期' }, status: 401 },
+        ? {
+            body: {
+              code: 10605,
+              data: {},
+              msg: 'RefreshToken 无效或过期',
+            },
+            status: 401,
+          }
+        : {
+            body: {
+              code: 10604,
+              data: {},
+              msg: 'AccessToken 无效或过期',
+            },
+            status: 401,
+          },
     );
     await assert.rejects(
       () => client.getAccountInfo(),
@@ -360,7 +444,11 @@ describe('FitDaysClient — refresh errors', () => {
 
   it('does not refresh on other errors', async () => {
     const { client, requests } = loggedInClient(() => ({
-      body: { code: 10307, data: {}, msg: 'API 不存在' },
+      body: {
+        code: 10307,
+        data: {},
+        msg: 'API 不存在',
+      },
       status: 404,
     }));
     await assert.rejects(() => client.request('api/app/missing'), /API 不存在/);
@@ -374,14 +462,20 @@ describe('FitDaysClient — lists', () => {
       ok(page([weightRecord('1', 1800000000)], 2, 3)),
     );
 
-    const result = await client.listWeightRecords({ page: 2, pageSize: 10 });
+    const result = await client.listWeightRecords({
+      page: 2,
+      pageSize: 10,
+    });
 
     assert.equal(result.list[0].recordId, '1');
     assert.equal(result.page.pages, 3);
     assert.equal(requests[0].path, '/api/app/module/weight/measureRecord/getList');
     assert.deepEqual(requests[0].body, {
       orderBy: { dataAt: 'desc' },
-      page: { current: 2, size: 10 },
+      page: {
+        current: 2,
+        size: 10,
+      },
       where: {},
     });
     assert.equal(requests[0].headers['x-access-token'], 'access-1');
@@ -391,7 +485,10 @@ describe('FitDaysClient — lists', () => {
     const { client, requests } = loggedInClient(() => ok(page([], 1, 0)));
     await client.listWeightRecords({ includeBodyComposition: true });
     assert.deepEqual(requests[0].body.fields, ['recordId', 'bodyCompositionInfo', 'hrInfo']);
-    assert.deepEqual(requests[0].body.page, { current: 1, size: 100 });
+    assert.deepEqual(requests[0].body.page, {
+      current: 1,
+      size: 100,
+    });
   });
 
   it('walks every page of weigh-ins', async () => {
@@ -421,14 +518,40 @@ describe('FitDaysClient — lists', () => {
   it('lists height records by page', async () => {
     const { client, requests } = loggedInClient(() => ok(page([], 1, 0)));
     await client.listHeightRecords({ page: 3 });
-    assert.deepEqual(requests[0].body.page, { current: 3, size: 100 });
+    assert.deepEqual(requests[0].body.page, {
+      current: 3,
+      size: 100,
+    });
   });
 
   it('lists account users and devices', async () => {
     const { client, requests } = loggedInClient((request) =>
       request.path === '/api/app/account/user/getList'
-        ? ok(page([{ accountUserId: '2000001', isAdmin: 1, nickname: 'me' }], 1, 1))
-        : ok(page([{ bleName: 'HC059', iotDeviceId: '300' }], 1, 1)),
+        ? ok(
+            page(
+              [
+                {
+                  accountUserId: '2000001',
+                  isAdmin: 1,
+                  nickname: 'me',
+                },
+              ],
+              1,
+              1,
+            ),
+          )
+        : ok(
+            page(
+              [
+                {
+                  bleName: 'HC059',
+                  iotDeviceId: '300',
+                },
+              ],
+              1,
+              1,
+            ),
+          ),
     );
 
     const [users, devices] = [await client.listAccountUsers(), await client.listDevices()];
