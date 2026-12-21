@@ -18,6 +18,7 @@ import {
   USER_AGENT,
 } from '../constants/api.js';
 import { FitDaysApiError } from '../errors/api-error.js';
+import { isApiResponse } from '../utils/api-response.js';
 import { hashLegacyPassword, hashPassword, newClientId } from '../utils/crypto.js';
 import { hasLoginData, hasTokens } from '../utils/session-data.js';
 
@@ -220,11 +221,15 @@ export class FitDaysClient {
     });
 
     const text = await res.text();
-    let parsed: ApiResponse<T>;
+    let parsed: unknown;
     try {
-      parsed = JSON.parse(text) as ApiResponse<T>;
+      parsed = JSON.parse(text);
     } catch {
       throw new FitDaysApiError(res.status, text, `Non-JSON response: ${text.slice(0, 200)}`);
+    }
+
+    if (!isApiResponse<T>(parsed)) {
+      throw new FitDaysApiError(res.status, parsed, `Unexpected response: ${text.slice(0, 200)}`);
     }
 
     if (parsed.code !== 0) {

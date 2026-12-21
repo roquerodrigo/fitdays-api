@@ -1,7 +1,9 @@
 import type { LoginData, TokenData } from '../types/auth.js';
 
+import { isRecord } from './is-record.js';
+
 const fieldOf = (value: unknown, key: string): unknown =>
-  typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+  isRecord(value) ? value[key] : undefined;
 
 const hasText = (value: unknown): boolean => typeof value === 'string' && value.length > 0;
 
