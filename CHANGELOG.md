@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.0.2](https://github.com/roquerodrigo/fitdays-api/compare/v2.0.1...v2.0.2) (2026-12-21)
+
+### Bug fixes
+
+- Responses that are valid JSON but not an API response, such as a null body or a gateway error message, now throw a FitDaysApiError with the HTTP status instead of a TypeError or an undefined error code. ([#84](https://github.com/roquerodrigo/fitdays-api/pull/84))
+
 ## [2.0.1](https://github.com/roquerodrigo/fitdays-api/compare/v2.0.0...v2.0.1) (2026-11-30)
 
 ### Bug fixes
