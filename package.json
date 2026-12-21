@@ -47,10 +47,10 @@
     "test:sync": "tsc && node dist/scripts/test-sync.js",
     "prepack": "npm run build:publish",
     "prepublishOnly": "npm run lint && npm test",
-    "format": "prettier --write . && oxlint --fix"
+    "format": "oxlint --fix && prettier --write ."
   },
   "devDependencies": {
-    "@roquerodrigo/lint-config": "^1.0.0",
+    "@roquerodrigo/lint-config": "^1.1.0",
     "@types/node": "26.6.12",
     "oxlint": "^1.98.0",
     "prettier": "^3.10.3",
