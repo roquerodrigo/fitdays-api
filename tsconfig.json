@@ -1,4 +1,5 @@
 {
+  "extends": "@roquerodrigo/lint-config/tsconfig",
   "compilerOptions": {
     "declaration": true,
     "esModuleInterop": true,
@@ -8,7 +9,6 @@
     "outDir": "dist",
     "rootDir": "src",
     "skipLibCheck": true,
-    "strict": true,
     "target": "ESNext",
     "types": ["node"]
   },

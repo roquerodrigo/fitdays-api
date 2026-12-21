@@ -189,7 +189,7 @@ describe('FitDaysClient — login', () => {
     assert.equal(client.session, result);
     assert.deepEqual(changes, [session]);
     const [request] = server.requests;
-    assert.equal(request.path, '/api/app/account/login');
+    assert.equal(request?.path, '/api/app/account/login');
     assert.deepEqual(request.body, {
       credentials: {
         identifier: 'a@b.com',
@@ -281,7 +281,7 @@ describe('FitDaysClient — session refresh', () => {
 
     const refreshed = await client.refreshSession();
 
-    assert.equal(server.requests[0].path, '/api/token/refreshAccessToken');
+    assert.equal(server.requests[0]?.path, '/api/token/refreshAccessToken');
     assert.deepEqual(server.requests[0].body, { refreshToken: 'refresh-1' });
     assert.equal(refreshed.accessToken, 'access-2');
     assert.equal(refreshed.refreshToken, 'refresh-2');
@@ -322,7 +322,7 @@ describe('FitDaysClient — expired access tokens', () => {
       requests.map((request) => request.path),
       ['/api/app/account/getInfo', '/api/token/refreshAccessToken', '/api/app/account/getInfo'],
     );
-    assert.equal(requests[2].headers['x-access-token'], 'access-2');
+    assert.equal(requests[2]?.headers['x-access-token'], 'access-2');
   });
 
   it('shares one refresh between concurrent requests with an expired token', async () => {
@@ -467,9 +467,9 @@ describe('FitDaysClient — lists', () => {
       pageSize: 10,
     });
 
-    assert.equal(result.list[0].recordId, '1');
+    assert.equal(result.list[0]?.recordId, '1');
     assert.equal(result.page.pages, 3);
-    assert.equal(requests[0].path, '/api/app/module/weight/measureRecord/getList');
+    assert.equal(requests[0]?.path, '/api/app/module/weight/measureRecord/getList');
     assert.deepEqual(requests[0].body, {
       orderBy: { dataAt: 'desc' },
       page: {
@@ -484,7 +484,7 @@ describe('FitDaysClient — lists', () => {
   it('asks for body composition only when requested', async () => {
     const { client, requests } = loggedInClient(() => ok(page([], 1, 0)));
     await client.listWeightRecords({ includeBodyComposition: true });
-    assert.deepEqual(requests[0].body.fields, ['recordId', 'bodyCompositionInfo', 'hrInfo']);
+    assert.deepEqual(requests[0]?.body.fields, ['recordId', 'bodyCompositionInfo', 'hrInfo']);
     assert.deepEqual(requests[0].body.page, {
       current: 1,
       size: 100,
@@ -512,13 +512,13 @@ describe('FitDaysClient — lists', () => {
     const { client, requests } = loggedInClient(() => ok(page([], 1, 5)));
     assert.deepEqual(await client.listAllHeightRecords(), []);
     assert.equal(requests.length, 1);
-    assert.equal(requests[0].path, '/api/app/module/height/measureRecord/getList');
+    assert.equal(requests[0]?.path, '/api/app/module/height/measureRecord/getList');
   });
 
   it('lists height records by page', async () => {
     const { client, requests } = loggedInClient(() => ok(page([], 1, 0)));
     await client.listHeightRecords({ page: 3 });
-    assert.deepEqual(requests[0].body.page, {
+    assert.deepEqual(requests[0]?.body.page, {
       current: 3,
       size: 100,
     });
@@ -556,8 +556,8 @@ describe('FitDaysClient — lists', () => {
 
     const [users, devices] = [await client.listAccountUsers(), await client.listDevices()];
 
-    assert.equal(users[0].accountUserId, '2000001');
-    assert.equal(devices[0].iotDeviceId, '300');
+    assert.equal(users[0]?.accountUserId, '2000001');
+    assert.equal(devices[0]?.iotDeviceId, '300');
     assert.deepEqual(
       requests.map((request) => request.path),
       ['/api/app/account/user/getList', '/api/app/device/getList'],
